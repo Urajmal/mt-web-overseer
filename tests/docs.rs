@@ -62,7 +62,7 @@ fn changelog_md_is_made_from_the_debian_changelog() {
 fn every_file_carries_the_version_of_cargo_toml() {
     assert!(read("docs/MikroTik-Web-Overseer.nfo").contains(&format!("  -  v{VERSION}\n")), "version line of the NFO");
     assert!(read("packaging/mt-web.8").starts_with(&format!(".TH MT-WEB 8 \"December 2026\" \"mt-web {VERSION}\"")), "man page");
-    let mut files: Vec<PathBuf> = std::fs::read_dir(root().join("docs")).unwrap().map(|e| e.unwrap().path()).collect();
+    let mut files: Vec<PathBuf> = std::fs::read_dir(root().join("docs")).unwrap().map(|e| e.unwrap().path()).filter(|p| p.is_file()).collect();
     files.extend(["README.md", "packaging/README.md"].map(|f| root().join(f)));
     let mut seen = 0;
     for file in files {

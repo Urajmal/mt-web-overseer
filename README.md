@@ -6,6 +6,21 @@ FEATURES.md lists every feature of mt-overseer and where it is here. Everything 
 
 Made by [Urajmal](https://github.com/Urajmal). MIT License. Source and releases: https://github.com/Urajmal/mt-web-overseer
 
+## Pictures
+
+All pictures are from the demo, with simulated routers.
+
+| | |
+|---|---|
+| ![Overview with large cards](docs/images/overview.png) | ![Overview as a list](docs/images/overview-list.png) |
+| **Overview:** every router of every client, with its state, version, Cloud address and Public IP. Small, medium or large cards | **List:** the same routers as one table per client |
+| ![Updates of several routers](docs/images/updates.png) | ![One router](docs/images/router-light.png) |
+| **Updates and backups:** several routers at once, a test router first, a backup before each update | **One router**, here in the light theme |
+| ![Webpage user with chosen routers](docs/images/users-rights.png) | ![Import of routers](docs/images/import.png) |
+| **Webpage users:** each user only for the routers ticked for them | **Export and import:** all routers in one encrypted file |
+| ![OS Update](docs/images/os-update.png) | ![On a phone](docs/images/phone.png) |
+| **OS Update:** apt, a new Ubuntu release, restart and shutdown of the server | **On a phone** |
+
 ## Download and manual
 
 Each [release on GitHub](https://github.com/Urajmal/mt-web-overseer/releases/latest) has:
