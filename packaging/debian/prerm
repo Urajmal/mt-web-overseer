@@ -1,0 +1,25 @@
+#!/bin/bash
+# mt-web prerm: runs before the files of the package are removed or replaced.
+set -e
+
+DATA=/var/lib/mt-web
+
+systemd_runs() { [ -d /run/systemd/system ] && command -v systemctl > /dev/null; }
+queue_runs() { systemd_runs && systemctl is-active --quiet mt-web.service && grep -q '"active": true' "$DATA/queue.json" 2> /dev/null; }
+
+case "$1" in
+  upgrade | failed-upgrade)
+    if queue_runs; then
+      echo 'Stopped: Routers are being updated right now. Wait until that is finished, or press Stop on the page "Updates and backups", then run this again' >&2
+      exit 1
+    fi
+    if systemd_runs; then systemctl stop mt-web.service || true; fi
+    ;;
+  remove | deconfigure)
+    if systemd_runs; then
+      systemctl stop mt-web-update.path mt-web-os.path mt-web.service || true
+    fi
+    if command -v systemctl > /dev/null; then systemctl disable mt-web-update.path mt-web-os.path mt-web.service 2> /dev/null || true; fi
+    ;;
+esac
+exit 0

@@ -1,0 +1,133 @@
+#!/bin/bash
+# mt-web postinst: runs after the files of the package are in place.
+set -e
+
+DATA=/var/lib/mt-web
+SETTINGS=/etc/mt-web.conf
+PROGRAM=/usr/bin/mt-web
+
+systemd_runs() { [ -d /run/systemd/system ] && command -v systemctl > /dev/null; }
+running() {
+  # A program that stops at once would still look fine in the first moment.
+  for _ in 1 2 3 4 5 6; do
+    sleep 1
+    systemctl is-active --quiet mt-web.service || return 1
+  done
+}
+
+case "$1" in
+  configure) ;;
+  abort-upgrade | abort-remove | abort-deconfigure)
+    # The update or removal was stopped after the service was stopped: start it again. "start" leaves a running one alone.
+    if systemd_runs && systemctl is-enabled --quiet mt-web.service; then systemctl start mt-web.service || true; fi
+    exit 0
+    ;;
+  *) exit 0 ;;
+esac
+
+old=${2:-}
+
+# ---- user, data folder, settings: the same as install.sh ----
+
+if ! id mt-web > /dev/null 2>&1; then
+  useradd --system --user-group --home-dir "$DATA" --no-create-home --shell /usr/sbin/nologin mt-web
+fi
+install -d -o mt-web -g mt-web -m 0700 "$DATA"
+if [ ! -f "$SETTINGS" ]; then
+  cat > "$SETTINGS" << EOF
+# Settings of MikroTik Web Overseer. After a change: sudo systemctl restart mt-web
+# README.md explains every line.
+MT_WEB_PORT=8480
+MT_WEB_LISTEN=0.0.0.0
+MT_WEB_DATA=$DATA
+
+# Names the page may be opened with, besides IP addresses and this computer's own name.
+#MT_WEB_HOSTS=routers.example
+
+# Your own certificate. The user mt-web must be able to read both files, and they cannot be under /home.
+#MT_WEB_CERT=/etc/mt-web/cert.pem
+#MT_WEB_KEY=/etc/mt-web/key.pem
+
+#MT_WEB_IDLE_MINUTES=30
+#MT_WEB_MAX_HOURS=2
+EOF
+  chmod 0644 "$SETTINGS"
+  echo "mt-web: wrote the settings file $SETTINGS"
+fi
+
+# ---- service ----
+
+started=no
+if systemd_runs; then
+  systemctl daemon-reload
+  # Enabled on the first installation. On an update, a service you switched off stays off.
+  if [ -z "$old" ]; then systemctl enable mt-web.service; fi
+  # Lets the page "About and updates" install updates. New in 0.5.0. Later, switched off stays off.
+  if [ -z "$old" ] || dpkg --compare-versions "$old" lt 0.5.0; then systemctl enable mt-web-update.path; fi
+  if systemctl is-enabled --quiet mt-web-update.path; then systemctl restart mt-web-update.path || true; fi
+  # Lets the page "OS Update" run apt and restart the server. New in 0.7.0. Later, switched off stays off.
+  if [ -z "$old" ] || dpkg --compare-versions "$old" lt 0.7.0; then systemctl enable mt-web-os.path; fi
+  if systemctl is-enabled --quiet mt-web-os.path; then systemctl restart mt-web-os.path || true; fi
+  if systemctl is-enabled --quiet mt-web.service; then
+    systemctl restart mt-web.service || true
+    if running; then
+      started=yes
+    else
+      journalctl -u mt-web.service -n 20 --no-pager || true
+      echo
+      echo "mt-web: THE SERVICE DOES NOT START. The lines above show why."
+      echo "Your settings and data were not changed. /usr/share/doc/mt-web/TROUBLESHOOTING.md helps with the usual causes."
+      if [ -n "$old" ]; then
+        echo "To go back to the version you had before ($old), install its package file again:"
+        echo "  sudo apt install --allow-downgrades ./mt-web_${old}_amd64.deb"
+      fi
+    fi
+  else
+    echo "mt-web: the service is switched off, so it was not started. Switch it on with: sudo systemctl enable --now mt-web"
+  fi
+else
+  echo "mt-web: systemd is not running here, so the service was not started."
+fi
+
+# ---- what to do next ----
+
+port=$(sed -n 's/^ *MT_WEB_PORT *= *//p' "$SETTINGS" 2> /dev/null | tail -1 || true)
+port=${port:-8480}
+# The port may have been changed in the web page.
+chosen=$(runuser -u mt-web -- "$PROGRAM" port --config "$SETTINGS" 2> /dev/null || true)
+port=${chosen:-$port}
+route=$(ip -4 -o route get 192.0.2.1 2> /dev/null || true)
+device=$(sed -n 's/.* dev \([^ ]*\).*/\1/p' <<< "$route")
+address=$(sed -n 's/.* src \([^ ]*\).*/\1/p' <<< "$route")
+lan=
+if [ -n "$device" ]; then
+  lan=$(ip -4 -o route show dev "$device" proto kernel scope link 2> /dev/null | awk -v a="$address" '$0 ~ "src " a "( |$)" { print $1; exit }' || true)
+fi
+
+echo
+echo "MikroTik Web Overseer $(dpkg-query -W -f='${Version}' mt-web 2> /dev/null || true)"
+echo "Address:     https://${address:-SERVER-ADDRESS}:$port"
+if [ "$started" = yes ]; then
+  echo "Fingerprint: $(runuser -u mt-web -- "$PROGRAM" fingerprint --config "$SETTINGS" 2> /dev/null || echo unknown)"
+  echo "The browser warns once, because the certificate is self-signed. Compare this SHA-256 fingerprint before you continue."
+fi
+if [ ! -f "$DATA/auth.json" ]; then
+  cat << EOF
+
+No login yet. Until you set one, only this server itself can open the page. Set it now:
+
+  sudo -u mt-web mt-web set-login
+  sudo systemctl restart mt-web
+EOF
+fi
+cat << EOF
+
+The firewall was not changed. If ufw is on, this command allows only your LAN:
+
+  sudo ufw allow from ${lan:-YOUR-LAN/24} to any port $port proto tcp
+
+State:   systemctl status mt-web
+Log:     journalctl -u mt-web
+Manual:  /usr/share/doc/mt-web/INSTALL-UBUNTU.md
+EOF
+exit 0

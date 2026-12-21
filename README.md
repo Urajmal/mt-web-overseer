@@ -1,0 +1,258 @@
+# MikroTik Web Overseer
+
+One webpage that shows and manages all your MikroTik routers, on RouterOS 6 and 7. It runs on your own server or PC, over HTTPS and behind a login.
+
+FEATURES.md lists every feature of mt-overseer and where it is here. Everything was tested only against simulated routers, so start with one unimportant router: [docs/INSTALL-UBUNTU.md](docs/INSTALL-UBUNTU.md) ends with a checklist.
+
+Made by [Urajmal](https://github.com/Urajmal). MIT License. Source and releases: https://github.com/Urajmal/mt-web-overseer
+
+## Download and manual
+
+Each [release on GitHub](https://github.com/Urajmal/mt-web-overseer/releases/latest) has:
+
+| File | What it is |
+|---|---|
+| `mt-web_0.7.0-1_amd64.deb` | The Ubuntu package (amd64) |
+| `mt-web_0.7.0-1_amd64.deb.sig` | Its signature. Updates from the page install only signed packages |
+| `SHA256SUMS` | Checksums of all files: `sha256sum -c --ignore-missing SHA256SUMS` checks the ones you downloaded |
+| `MikroTik-Web-Overseer-Manual.pdf` | All manuals below in one PDF |
+| `MikroTik-Web-Overseer.nfo` | One page: what it does, install, first steps |
+| `LICENSE`, `THIRD-PARTY-LICENSES.txt` | The license of this program and of the Rust crates built into it |
+
+What changed in each version: [CHANGELOG.md](CHANGELOG.md).
+
+## Install on Ubuntu Server 22.04 or 24.04
+
+### With the package (easiest)
+
+`dist/` holds the package `mt-web_0.7.0-1_amd64.deb` and seven manuals. Copy the package to the server and run:
+
+```
+sudo apt install ./mt-web_0.7.0-1_amd64.deb
+sudo -u mt-web mt-web set-login
+sudo systemctl restart mt-web
+```
+
+No Rust and no build on the server. It sets up the same service, user, settings file and data folder as `install.sh`, and takes over a setup made by `install.sh`. The manuals go step by step:
+
+| Manual | What is in it |
+|---|---|
+| [docs/INSTALL-UBUNTU.md](docs/INSTALL-UBUNTU.md) | From your Windows PC to the first router, plus switching from `install.sh` |
+| [docs/FIRST-STEPS.md](docs/FIRST-STEPS.md) | After installing: the main login, more webpage users, the user on each router, the first router |
+| [docs/LETS-ENCRYPT.md](docs/LETS-ENCRYPT.md) | A trusted certificate, port forwarding, and what port 80 is for |
+| [docs/USERS-AND-UPDATES.md](docs/USERS-AND-UPDATES.md) | More users, each for chosen routers; export and import of all routers; OS Update of the server; updates from the page |
+| [docs/UPDATE-BACKUP-REMOVE.md](docs/UPDATE-BACKUP-REMOVE.md) | Update, go back, backup, restore |
+| [docs/UNINSTALL-UBUNTU.md](docs/UNINSTALL-UBUNTU.md) | Remove, purge, delete everything for good, clean up the firewall and routers, check nothing is left |
+| [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) | What you see, the command that shows the cause, the fix |
+
+The package is for amd64 only. [packaging/README.md](packaging/README.md) says how to build it again.
+
+### From the source folder, with install.sh
+
+For other processors (arm64), or to build on the server yourself.
+
+Copy this folder to your home folder on the server, log in as your normal user and run:
+
+```
+cd mt-web
+sudo bash install.sh
+```
+
+It installs Ubuntu's own Rust 1.85 and OpenSSL packages, builds the program as your user, creates the service user `mt-web` and asks for the login of the webpage. At the end it prints the address, the fingerprint of the certificate and the `ufw` command for your LAN. It never changes the firewall itself.
+
+| What | Command |
+|---|---|
+| See the steps without doing them | `bash install.sh --dry-run` |
+| Update | Copy the new folder over the old one, then `sudo bash install.sh` again. Data, login and settings stay. It refuses while routers are being updated. If the new version does not start, the old one is put back |
+| Change the login | `sudo -u mt-web mt-web set-login` |
+| Change settings | `sudo nano /etc/mt-web.conf`, then `sudo systemctl restart mt-web` |
+| State and messages | `systemctl status mt-web` and `journalctl -u mt-web` |
+| Remove the program | `sudo bash install.sh --uninstall`. It keeps the data and prints how to delete it. All steps: [docs/UNINSTALL-UBUNTU.md](docs/UNINSTALL-UBUNTU.md), Part 5 |
+
+#### Backup (the same for the package)
+
+Everything is in `/var/lib/mt-web` and `/etc/mt-web.conf`. This makes one file that only root can read:
+
+```
+sudo sh -c 'umask 077; tar -czf /root/mt-web-backup.tar.gz /var/lib/mt-web /etc/mt-web.conf'
+```
+
+It holds the encrypted router passwords **and** the key for them, so keep it as safe as the passwords themselves. To restore, install the program first, then:
+
+```
+sudo systemctl stop mt-web
+sudo tar -xzf /root/mt-web-backup.tar.gz -C /
+sudo chown -R mt-web:mt-web /var/lib/mt-web
+sudo systemctl start mt-web
+```
+
+## Try it, or run it by hand
+
+```
+cargo run --release -- --demo        simulated routers, nothing real is touched
+cargo run --release -- set-login     set the login for your own routers, once
+cargo run --release                  your own routers
+```
+
+The program prints its address, normally `https://` and port 8480. The browser warns once, because the certificate is self-signed. Compare the SHA-256 fingerprint in the warning with the one the program prints.
+
+- **Without a login** only the computer itself can open the page, and it shows no data.
+- **With a login** other computers can open it too.
+- **The demo** has five invented routers. It prints a new password at each start, and only this computer can open it.
+
+## Settings
+
+They are read from `/etc/mt-web.conf`, or from another file with `--config FILE`. All lines are optional.
+
+| Setting | Meaning | Default |
+|---|---|---|
+| `MT_WEB_PORT` | Port | 8480 |
+| `MT_WEB_LISTEN` | Address to listen on | 0.0.0.0 (all) |
+| `MT_WEB_HOSTS` | Names for the page, separated by commas. IP addresses and the computer's own name always work | none |
+| `MT_WEB_CERT`, `MT_WEB_KEY` | Your own certificate and key, as PEM files. `mt-web use-cert` sets them, see below | self-signed |
+| `MT_WEB_DATA` | Folder for the saved data | `data` |
+| `MT_WEB_IDLE_MINUTES` | Log out after this time without a click or key | 30 |
+| `MT_WEB_MAX_HOURS` | Log out after this time in any case | 2 |
+
+`mt-web new-cert` makes a new self-signed certificate, and `mt-web fingerprint` shows the current one.
+
+### Your own certificate
+
+The page uses a self-signed certificate unless you give it your own. With a certificate and its key as PEM files, for example from your own CA or from Let's Encrypt (the certificate file may hold the whole chain):
+
+```
+sudo mt-web use-cert /path/to/cert.pem /path/to/key.pem
+sudo systemctl restart mt-web
+```
+
+`use-cert` first checks that the certificate and the key belong together, with the same code the web page uses. If they do not, it changes nothing. Otherwise it:
+
+- copies both files to `/var/lib/mt-web/tls/own-cert.pem` and `own-key.pem`, readable only by the user `mt-web`
+- sets `MT_WEB_CERT` and `MT_WEB_KEY` in `/etc/mt-web.conf` and keeps every other line
+- prints the SHA-256 fingerprint and the restart command. It does not restart by itself
+
+Because the copies are in the data folder, updates with `install.sh` keep them, the backup above includes them, and your original files may be moved or deleted.
+
+- **Renew:** run `use-cert` again with the new files, then restart.
+- **Back to self-signed:** delete the two lines `MT_WEB_CERT=` and `MT_WEB_KEY=` from `/etc/mt-web.conf`, then restart. The self-signed certificate in `tls/` is still there.
+- **Another settings file:** add `--config FILE`.
+
+### Your own certificate on a router
+
+The same kind of certificate can also go onto a router, so that browsers opening the router itself see it. Open the router's own page (click its card) and press **Replace HTTPS certificate**:
+
+1. Choose **The certificate this webpage uses** (only shown after `use-cert`), or **Upload PEM files**: the certificate (with its chain), the key, and the key's passphrase if it is encrypted. PKCS#12 (`.p12`, `.pfx`) is not accepted; convert it to PEM first.
+2. **Check files** checks them here first: a certificate and a key are there, they belong together, the size fits RouterOS (under 60 KiB). It shows the new SHA-256 fingerprint and any warning. Nothing has been sent yet.
+3. **Replace on ROUTER** then, step by step, with a log in the window:
+   - reads which certificate the HTTPS service (www-ssl) uses now, and its port
+   - imports the certificate, its key (with key export blocked) and the chain, named `custom-YYYYMMDD-HHMMSS`
+   - checks that the router lists it with its key (K) and the same fingerprint
+   - points www-ssl at it. The old certificate is never removed
+   - connects again and checks that the router really serves the new certificate
+   - over HTTPS, this page trusts the new fingerprint from now on, so the card stays online
+
+If the router does not serve the new certificate within 15 seconds, or this page cannot connect with it, www-ssl is set back to the old certificate, that is checked too, and the imported rows are removed. If even that fails, the window shows the WinBox command to run.
+
+Rules: RouterOS 7 only (on RouterOS 6 the button explains the WinBox way), only over an encrypted connection (otherwise the button says "Enable HTTPS first"), only www-ssl, one router at a time, never while an update queue includes that router. Uploaded files are used once and never stored. The log gets the row "HTTPS certificate replaced" with the steps and the fingerprint, never the key or the passphrase.
+
+Browsers that trusted the old certificate will ask again, and mt-overseer reports a changed certificate until you accept the new fingerprint there.
+
+
+## Which protocol for a router
+
+| Protocol | RouterOS | Encrypted |
+|---|---|---|
+| HTTPS (REST) | 7.1 and newer | yes |
+| API-SSL | 6 and 7 | yes |
+| HTTP (REST) | 7.1 and newer | no |
+| API | 6 and 7 | no |
+
+The two encrypted ones need a certificate on the router. There are two ways:
+
+- **With the button:** add the router with HTTP or API over your LAN or a tunnel, open its page and press **Enable HTTPS** or **Enable API-SSL**. It makes the certificates, limits the service to the same addresses, checks the new connection and switches to it.
+- **By hand:** with the commands below. They were not tried on a router, so check them as you go. Replace `SERVER-IP` and the password with your own. Newer RouterOS 7 versions say `available-from` instead of `address` in the two service commands.
+
+```
+/certificate add name=webpage-ca common-name=webpage-ca key-usage=key-cert-sign,crl-sign
+/certificate sign webpage-ca
+/certificate add name=webpage common-name=router key-usage=digital-signature,key-encipherment,tls-server
+/certificate sign webpage ca=webpage-ca
+/ip service set www-ssl certificate=webpage address=SERVER-IP disabled=no     (HTTPS, version 7.1 and newer)
+/ip service set api-ssl certificate=webpage address=SERVER-IP disabled=no     (API-SSL, version 6 and 7)
+
+/user add name=webpage group=full address=SERVER-IP password=CHOOSE-A-PASSWORD
+```
+
+The user needs the group `full`, because backups, updates, restarts and users need nearly every right. `address` lets it log in only from the server. The firewall of the router must also allow the port from the server.
+
+The first connection shows the fingerprint of the router's certificate. Compare it with the one under System > Certificates in WinBox before you accept it. The password is sent only after that.
+
+## Backups and updates
+
+**Updates and backups** is the first entry of the menu, above Overview, in its own marked block, and the first chip on a phone. Its amber number counts the routers in the current filter with a RouterOS or firmware update waiting; a dot shows while an update runs, and "!" after an update that was interrupted. On a router's own page its tile comes first.
+
+On the page **Updates and backups**:
+
+- **RSC** is a readable export, **BACKUP** a full copy for the same router. Both are saved in the router's Files. From RouterOS 7.13 on they are also copied to `backups/` on the server, one folder per client, and their size is checked. Older versions keep them on the router, except for a small RSC.
+- **Check** asks the router for a newer RouterOS and RouterBOARD firmware. The server does the same once a day. If a router cannot check itself, the server reads the version from `upgrade.mikrotik.com`. Nothing but the name of a version file is sent there.
+- **Install** and **Firmware** first save BACKUP and RSC, then update and restart the router. If a backup fails, nothing is updated, and there is no way around that. From version 6 to 7 is never done here.
+- **Update selected** updates several routers, one after another: the test router first, the WireGuard hub last. The next one starts as soon as the one before answers on the new version. The first failure stops the rest, and so does 10 minutes without an answer.
+- **Stop after this router** lets the current one finish and cancels the others.
+- If the server restarts in the middle, the queue is not continued, and there is no Resume. The page shows clearly what happened: the heading counts the routers updated, failed, with unknown result and not started, and says "Stopped at TIME because this program stopped. Not continued." Failed and unknown rows show the version the router has now, from the normal background check. The Overview shows a notice until you press **Dismiss**.
+
+Backups hold passwords and keys. They are never deleted by this program, so look at the space they use now and then.
+
+## Good to know
+
+- **Cards** are refreshed from the server, which asks the routers in the background: every 10 seconds while a page is open, otherwise every 5 minutes. At most 16 are asked at the same moment. **Connect** and **Test** ask at once.
+- **A router that does not answer at all** is asked again every minute, page open or not. A router that answers but refuses the login (password, certificate, rights) is asked only every 5 minutes, so that its log is not filled with failed logins.
+- **API connections** (RouterOS 6, and 7 over API or API-SSL) are kept open for 6 minutes between checks, so the router logs one login instead of one per check. REST (HTTPS) has no such connection; RouterOS keeps a REST login for some minutes by itself.
+- **Last seen** is kept when the program restarts.
+- **Changes** go to one router at a time, after a window that shows the old and new values. There is no automatic undo and no Safe Mode. Use WinBox with Safe Mode for risky work.
+- **Changed elsewhere:** if a row was changed in WinBox after the page loaded it, nothing is saved and you see the new values.
+- **Clearing a firewall field**, such as a port, takes several steps on the router. The rule is switched off for that moment, and the old rule is put back if a step fails.
+- **Files** are checked against the size the router reports. RouterOS 6 can only hand over small files.
+- **Log size:** at the top of the Log page, "Lines kept in this page's log" offers 1,000 (the default), 2,000, 3,000, 5,000 or 10,000. A smaller number asks first, then deletes the oldest lines at once. The search looks only at the kept lines. After an update from a version that kept 5,000 lines, the log is cut to 1,000 at the first start unless you choose more. This is not the router setting "Lines kept in memory" under Basic settings.
+- **Users and routers:** each webpage user sees only the routers ticked for them, except the main login and users with **Webpage settings**. See [docs/USERS-AND-UPDATES.md](docs/USERS-AND-UPDATES.md).
+- **OS Update** and **updates from the page** need the Ubuntu package, which installs their small root helpers (`mt-web-os.path`, `mt-web-update.path`). With install.sh or on Windows the page says they are not available.
+- **Ubuntu versions:** the package is tested on 22.04 and 24.04. It needs libssl3 or libssl3t64, so it also fits newer releases such as 26.10, which were not tested.
+- **Wrong passwords:** eight within 5 minutes lock that address for 5 minutes. Other addresses can still log in. When there are many wrong passwords from all addresses together, every try waits 2 seconds, but nobody is locked out by that.
+
+## Saved data
+
+| File | Content |
+|---|---|
+| `devices.json` | Clients and devices, with encrypted passwords |
+| `secret.key` | The key for those passwords. A backup needs both files |
+| `auth.json` | Usernames, groups, webpage settings, routers of each user and password hashes of the page |
+| `tls/` | The self-signed certificate, and your own as `own-cert.pem` and `own-key.pem` after `use-cert` |
+| `state.json` | When each router was last seen, its last figures and the last update check |
+| `queue.json` | The running or last update queue |
+| `backups/` | Copies of BACKUP and RSC files, one folder per client |
+| `log.jsonl` | The newest logins, changes and errors, without passwords or script sources. 1,000 lines unless you choose 2,000, 3,000, 5,000 or 10,000 on the Log page |
+| `settings.json` | Settings chosen in the page: the size of the log |
+| `/var/lib/mt-web-os/` | Not in the data folder: output and result of the last OS Update command, written by the root helper |
+
+On Linux only the user running the program can read them. On Windows they have the permissions of the folder they are in.
+
+The program is meant to run on Ubuntu. Windows is only for development and the demo. The key for the router passwords stays on the server in either case.
+
+## Check it
+
+```
+cargo test
+powershell -ExecutionPolicy Bypass -File tests\ui-check.ps1
+bash tests/install-check.sh target/release/mt-web     (Linux only)
+```
+
+The last one runs `install.sh` in a throwaway view in memory and changes nothing on the computer. The second command needs `cargo build --release` first. It clicks through the demo in a hidden Edge window and saves screenshots in `target\ui`.
+
+## Author and license
+
+MikroTik Web Overseer is made by **Urajmal** ([github.com/Urajmal](https://github.com/Urajmal)).
+
+It is open-source under the **MIT License**: see [LICENSE](LICENSE). Copyright (c) 2026 Urajmal. You may use, copy, change and pass it on, also commercially, as long as the copyright notice and the license text go with it. It comes without any warranty.
+
+The program contains open-source Rust crates under their own permissive licenses (MIT, Apache-2.0, ISC, BSD-3-Clause, Zlib, Unicode-3.0, Unlicense). [THIRD-PARTY-LICENSES.txt](THIRD-PARTY-LICENSES.txt) lists each one with its version and license text. On a server they are in `/usr/share/doc/mt-web/`.
+
+Not made or supported by MikroTik. MikroTik and RouterOS are trademarks of SIA Mikrotikls.

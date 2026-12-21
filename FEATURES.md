@@ -1,0 +1,98 @@
+# Features of mt-overseer
+
+Every feature of mt-overseer 0.4.0, and of its finished local branches, with its place in this webpage. The list was made from its `CLAUDE.md`, its manual and the buttons in its source.
+
+"Done" means built and tested against simulated routers. Nothing was tried on a real router.
+
+## Clients and devices
+
+| Feature | State | Where, or why not |
+|---|---|---|
+| Clients with their own devices, add, rename, delete | done | Overview. A new client is made by typing its name in the device form |
+| Number of devices per client | done | Next to the client's name |
+| Device with name, address, protocol, port, user, password, connection label | done | Device settings, with a location in addition |
+| REST over HTTPS and HTTP, API and API-SSL, RouterOS 6 and 7 | done | Device settings |
+| Passwords kept out of the data file | done differently | Encrypted in `devices.json` with a key in `secret.key`, because Ubuntu has no Credential Manager |
+| Empty password keeps the saved one | done | Except when the address changes, then it must be typed again |
+| Connect: identity, version, board, uptime | done | Card and router page |
+| Cloud address and Public IP of the router (IP Cloud) on the card (new in 0.5.3) | done | Overview card and router page, after RouterOS. `off` when DDNS is off, `not yet` while the router waits for its name. Also found by the Overview search |
+| Test all, Test selected | done | Overview |
+| Connected device next to the client's name | not applicable | Every card shows its own state all the time |
+| Button to enable HTTPS or API-SSL, with certificate and address limit | done | Router page of an unencrypted router |
+| Plain `www` off after HTTPS works | done | Same button |
+| Connect with Winbox, Winbox path | not applicable | A webpage cannot start a program. **Copy address** replaces it, as you asked |
+
+## WiFi and LTE
+
+| Feature | State | Where, or why not |
+|---|---|---|
+| Both packages, `wifi` and `wireless` | done | WiFi and LTE |
+| Band, standard, width, mode, authentication | done | WiFi, read only as in mt-overseer |
+| Change SSID, country, enabled | done | Edit and Disable on each row, with a confirmation |
+| Country list | done differently | A text field with suggestions, so every country can be typed as RouterOS spells it |
+| Virtual interfaces take band and state from their master | done | WiFi |
+| Passphrase window: current one, where it is set, who shares it, new one | done | Button Passphrase. Showing it is logged, the passphrase never |
+| Read selected devices only | done differently | The device, client and location lists at the top choose what is read |
+| LTE: band, uptime, RSSI, RSRQ, RI | done | LTE, with RSRP, SINR, operator and technology in addition |
+
+## Basic settings
+
+| Feature | State | Where, or why not |
+|---|---|---|
+| NTP client, Reset drift | done | Basic settings. Reset drift needs version 7 |
+| Cloud on or off, interval, DNS name | done | Basic settings |
+| Turn off IP services, never the one in use | done | Basic settings |
+| Logging | done | Basic settings |
+| SI address-list script with weekly job | done | Basic settings |
+| User with group full, own login skipped | done | Basic settings |
+| RoMON | done | Basic settings |
+| Push, Push all, several ticked devices, services last | done | Basic settings, after a confirmation that lists the routers |
+| Form is remembered, its password separately | done | The password is encrypted |
+| Show the typed password of the preset user | not done | Small, and left out so that it cannot be read over a shoulder |
+| Feedback box, Clear | done differently | A result table below the form. It is gone after leaving the page, the log keeps everything |
+
+## Updates and backups
+
+| Feature | State | Where, or why not |
+|---|---|---|
+| Table of all devices with RouterOS and firmware | done | Updates and backups, and as labels on each card |
+| Check, Check all, Check shown, 10 at a time | done | "Check all" follows the filters. Also once a day by itself |
+| Version from MikroTik's website when the router cannot check | done | The reason is shown |
+| Results kept after a restart | done | `state.json` |
+| Install, Firmware, with confirmation | done | Updates and backups |
+| Same major version only | done | Refused for 6 to 7 in the plan and again before the download |
+| RSC and BACKUP, `flash/` folder, copy from 7.13 on, size check | done | Updates and backups |
+| Age of the last backup | done | Card and table. Counts BACKUP and RSC, mt-overseer counts only BACKUP |
+| Backups folder button | not applicable | The files are on the server. The page shows the folder and has a download button for each file |
+| Automatic backup before an update (branch) | done | Both files. Without "update anyway" |
+| Bulk update: test first, hub last, stop at a failure, Stop button (branch) | done | Update selected |
+| After a restart of the server during a bulk update | done differently | Not continued, no Resume. Counts of updated, failed, unknown and not started, the current version on failed rows, a notice on the Overview until Dismiss |
+| Updates and backups marked and at the top of the menu (new in 0.3.0) | done | Marked block above Overview, amber count of routers with updates, first chip on a phone, first tile on a router page |
+
+## Log and program
+
+| Feature | State | Where, or why not |
+|---|---|---|
+| Log of actions and errors, search | done | Log. 1,000 lines like mt-overseer, or 2,000, 3,000, 5,000 or 10,000 chosen on the Log page |
+| Open the log file, Copy all | not applicable | The file is on the server, `log.jsonl`. Text in the table can be copied |
+| Update of the program itself, check at start | not applicable | `install.sh` updates it. Nothing is loaded from the internet by itself |
+| Version circle | not applicable | Belongs to that |
+| Settings window: About, data locations | done differently | README.md and the settings file `/etc/mt-web.conf` |
+| Exit, window size, column widths | not applicable | The browser does this. **Log out** is there |
+| Theme | done | Light and dark |
+
+## Certificates (new in 0.3.0)
+
+| Feature | State | Where, or why not |
+|---|---|---|
+| Your own certificate for this webpage | done (0.2.0) | `mt-web use-cert` |
+| Webpage users with the groups full and read | done (0.5.0) | **Webpage users** |
+| Webpage users only for chosen routers, and the switch Webpage settings | done (0.7.0) | **Webpage users**, **Rights**. A new user gets no router by itself |
+| Export and import of all routers with passwords, encrypted | done (0.7.0) | **Export and import**. Key made at the export, asked at the import |
+| OS Update: apt, new Ubuntu release, restart and shutdown of the server | done (0.7.0) | **OS Update**. Only with the Ubuntu package (helper mt-web-os.path) |
+| Small, medium and large cards, and a list of routers | done (0.7.0) | **Overview**, the buttons beside the search |
+| About, and updates from GitHub | done (0.5.0) | **About and updates**. Installs only packages signed by the owner |
+| Let's Encrypt, uploaded certificate and HTTPS port, set in the page | done (0.4.0) | **Webpage certificate**. HTTP check on port 80 or DNS check via Cloudflare, renewed automatically |
+| Your own certificate on a router's HTTPS service (www-ssl), replacing the current one | done | Router page, **Replace HTTPS certificate**. RouterOS 7, encrypted connections only, proven by a fresh handshake, rolled back on failure, pin moved |
+| The same on RouterOS 6 | not done | The button explains the WinBox way |
+| Other services (api-ssl, SSTP, OpenVPN, hotspot), several routers at once, PKCS#12 | not done | Out of scope for this version |

@@ -1,0 +1,36 @@
+#!/bin/bash
+# mt-web preinst: runs before the files of the package are unpacked.
+set -e
+
+DATA=/var/lib/mt-web
+OLD_UNIT=/etc/systemd/system/mt-web.service
+OLD_PROGRAM=/usr/local/bin/mt-web
+KEEP=/var/backups/mt-web-install-sh
+
+systemd_runs() { [ -d /run/systemd/system ] && command -v systemctl > /dev/null; }
+# Replacing the program in the middle of a router update would lose track of that router. The same check as install.sh.
+queue_runs() { systemd_runs && systemctl is-active --quiet mt-web.service && grep -q '"active": true' "$DATA/queue.json" 2> /dev/null; }
+
+case "$1" in
+  install | upgrade)
+    if queue_runs; then
+      echo 'Stopped: Routers are being updated right now. Wait until that is finished, or press Stop on the page "Updates and backups", then run this again' >&2
+      exit 1
+    fi
+    # A setup made by install.sh: its service file in /etc would hide the package's, and /usr/local/bin comes first in PATH.
+    # Settings, data and the user stay where they are and are used by the package.
+    if [ -f "$OLD_UNIT" ] && grep -q "^ExecStart=$OLD_PROGRAM\\( \\|\$\\)" "$OLD_UNIT"; then
+      echo "mt-web: found a setup made by install.sh. Its settings, data and login are kept and used by this package."
+      if systemd_runs; then systemctl stop mt-web.service || true; fi
+      mkdir -p "$KEEP"
+      chmod 0700 "$KEEP"
+      rm -f /etc/systemd/system/multi-user.target.wants/mt-web.service
+      for f in "$OLD_UNIT" "$OLD_UNIT.old" "$OLD_PROGRAM" "$OLD_PROGRAM.old"; do
+        if [ -e "$f" ]; then mv -f "$f" "$KEEP/"; fi
+      done
+      if systemd_runs; then systemctl daemon-reload || true; fi
+      echo "mt-web: the old program and service file were moved to $KEEP"
+    fi
+    ;;
+esac
+exit 0

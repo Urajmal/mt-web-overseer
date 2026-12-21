@@ -1,0 +1,67 @@
+===========================================================================
+   __  __ _____  __        __   _
+  |  \/  |_   _| \ \      / /__| |__
+  | |\/| | | |    \ \ /\ / / _ \ '_ \
+  | |  | | | |     \ V  V /  __/ |_) |
+  |_|  |_| |_|      \_/\_/ \___|_.__/   O V E R S E E R
+
+     One webpage for all your MikroTik routers  -  v0.7.0
+===========================================================================
+ Author ......: Urajmal (github.com/Urajmal)
+ Platform ....: Ubuntu Server 22.04 / 24.04, amd64 (.deb package)
+                other systems: build from source with install.sh
+ Routers .....: RouterOS v6 and v7 (HTTPS/HTTP REST, API-SSL, API)
+ License .....: MIT (open-source), (c) 2026 Urajmal
+ Third-party .: THIRD-PARTY-LICENSES.txt (Rust crates, all permissive)
+ Source ......: github.com/Urajmal/mt-web-overseer
+ Manual ......: MikroTik-Web-Overseer-Manual.pdf
+===========================================================================
+
+[ WHAT IT DOES ]
+ A small web server on your own Ubuntu server. Open it from any browser
+ on your LAN or VPN, log in, and see every router of every client:
+ cards with RouterOS version, Cloud address and Public IP; tables
+ to read and change settings: WiFi and LTE, DHCP, DNS, firewall,
+ scripts, files; a log of who changed what;
+ RouterOS and firmware updates with a backup first; one router at a
+ time or a queue. HTTPS with its own certificate or Let's Encrypt.
+
+[ INSTALL ]  (INSTALL-UBUNTU.md, about ten minutes)
+ scp mt-web_0.7.0-1_amd64.deb SHA256SUMS YOU@SERVER:~/
+ ssh YOU@SERVER
+ sha256sum -c --ignore-missing SHA256SUMS
+ sudo apt install ./mt-web_0.7.0-1_amd64.deb
+
+[ FIRST STEPS ]  (FIRST-STEPS.md)
+ 1. Main login ......... sudo -u mt-web mt-web set-login
+                         sudo systemctl restart mt-web
+ 2. Open the page ...... https://SERVER:8480, compare the fingerprint:
+                         sudo -u mt-web mt-web fingerprint
+ 3. More people ........ This webpage > Webpage users > Add user
+                         group Read (look) or Full (change)
+ 4. Router user ........ /user add name=webpage group=full
+                           address=SERVER-IP password=...
+ 5. First router ....... Overview > Add device > Test connection
+ The Ubuntu user mt-web is made by the package. Do not create it.
+
+[ UPDATES ]
+ About and updates > Check for updates. Packages are installed only
+ when signed with the owner's release key. Or by hand:
+ sudo apt install ./mt-web_NEW-VERSION_amd64.deb
+
+[ FILES ON THE SERVER ]
+ Program ............ /usr/bin/mt-web            (man mt-web)
+ Settings ........... /etc/mt-web.conf
+ Data, login, keys .. /var/lib/mt-web            (back it up)
+ Log ................ journalctl -u mt-web
+ Manuals, licenses .. /usr/share/doc/mt-web/
+
+[ TROUBLESHOOTING ]  (TROUBLESHOOTING.md)
+ Page does not open .. ufw, wrong port, no login set yet
+ Forgot password ..... run set-login again, other users stay
+ Router timeout ...... service off or limited to another IP, firewall
+ Certificate changed . compare the fingerprint in WinBox first
+
+ Not made or supported by MikroTik. MikroTik and RouterOS are
+ trademarks of SIA Mikrotikls.
+===========================================================================

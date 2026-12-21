@@ -1,0 +1,33 @@
+#!/bin/bash
+# mt-web postrm: runs after the files of the package were removed.
+# Your data in /var/lib/mt-web and the user mt-web are never deleted by the package.
+set -e
+
+systemd_runs() { [ -d /run/systemd/system ] && command -v systemctl > /dev/null; }
+
+case "$1" in
+  remove)
+    if systemd_runs; then systemctl daemon-reload || true; fi
+    cat << EOF
+mt-web: the program is removed. Your settings (/etc/mt-web.conf) and data (/var/lib/mt-web) are still there.
+Install the package again to use them, or delete the settings too with: sudo apt purge mt-web
+EOF
+    ;;
+  purge)
+    rm -f /etc/mt-web.conf
+    rm -f /etc/systemd/system/multi-user.target.wants/mt-web.service /etc/systemd/system/multi-user.target.wants/mt-web-update.path \
+      /etc/systemd/system/multi-user.target.wants/mt-web-os.path
+    # Only how the last update and the last OS Update command went.
+    rm -rf /var/lib/mt-web-update /var/lib/mt-web-os
+    if systemd_runs; then systemctl daemon-reload || true; fi
+    cat << EOF
+mt-web: the settings file /etc/mt-web.conf was deleted.
+Your data is kept: routers, encrypted passwords and their key, login, certificate and backups in /var/lib/mt-web, and the user mt-web.
+To delete them too, for ever:
+
+  sudo rm -r /var/lib/mt-web
+  sudo userdel mt-web
+EOF
+    ;;
+esac
+exit 0

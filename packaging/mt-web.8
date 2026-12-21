@@ -1,0 +1,103 @@
+.TH MT-WEB 8 "December 2026" "mt-web 0.7.0" "System Administration"
+.SH NAME
+mt-web \- MikroTik Web Overseer, one web page for all your MikroTik routers
+.SH SYNOPSIS
+.B mt-web
+[\fICOMMAND\fR] [\fIOPTIONS\fR]
+.SH DESCRIPTION
+.B mt-web
+shows and manages MikroTik routers on RouterOS 6 and 7 from one web page,
+over HTTPS and behind a login.
+The package runs it as the systemd service
+.B mt-web
+under the user
+.BR mt-web .
+Until a login is set, only the server itself can open the page.
+.SH COMMANDS
+.TP
+.I (none)
+Start the web page. Normally systemd does this.
+.TP
+.B set-login
+Set the username and password of the web page.
+Run it as the service user, then restart:
+.br
+.B sudo -u mt-web mt-web set-login
+.br
+.B sudo systemctl restart mt-web
+.TP
+.B new-cert
+Make a new self-signed certificate. Run it as the user
+.BR mt-web ,
+then restart the service.
+.TP
+.B fingerprint
+Show the SHA-256 fingerprint of the web page's certificate.
+.TP
+.B port
+Show the port of the web page, also when it was chosen in the page.
+.TP
+.B install-update
+Install the update that was requested on the page "About and updates".
+Started by the systemd unit
+.BR mt-web-update.path ,
+not by hand. Installs only newer packages that were signed by the owner.
+.TP
+.B os-command
+Run the command that was requested on the page "OS Update": apt-get update,
+upgrade, dist-upgrade, autoremove or clean, apt list --upgradable,
+do-release-upgrade, or a restart or shutdown of the server.
+Started by the systemd unit
+.BR mt-web-os.path ,
+not by hand. Runs only these fixed commands.
+.TP
+.BI use-cert " CERT KEY"
+Use your own certificate and key (PEM files) instead of the self-signed one.
+Copies both into the data folder and sets them in the settings file.
+Run it with
+.BR sudo ,
+then restart the service.
+.SH OPTIONS
+.TP
+.BI \-\-config " FILE"
+Settings file. Default:
+.I /etc/mt-web.conf
+when it exists.
+.TP
+.BI \-\-data " FOLDER"
+Where devices, login and keys are kept.
+.TP
+.BI \-\-port " NUMBER"
+Port of the web page. Default 8480.
+.TP
+.B \-\-demo
+Use simulated routers instead of your own devices.
+.TP
+.B \-\-stdin
+For
+.BR set-login :
+read the username and the password as two lines.
+.SH FILES
+.TP
+.I /etc/mt-web.conf
+Settings: MT_WEB_PORT, MT_WEB_LISTEN, MT_WEB_HOSTS, MT_WEB_CERT, MT_WEB_KEY,
+MT_WEB_DATA, MT_WEB_IDLE_MINUTES, MT_WEB_MAX_HOURS.
+After a change: \fBsudo systemctl restart mt-web\fR.
+.TP
+.I /var/lib/mt-web
+Routers with encrypted passwords, the key for them, the login, the certificate,
+the log and the router backups. Kept when the package is removed or purged.
+.TP
+.I /usr/share/doc/mt-web/
+The manuals INSTALL-UBUNTU.md, FIRST-STEPS.md, USERS-AND-UPDATES.md, LETS-ENCRYPT.md,
+UPDATE-BACKUP-REMOVE.md, UNINSTALL-UBUNTU.md and TROUBLESHOOTING.md; the license in copyright, and the
+licenses of the bundled Rust crates in THIRD-PARTY-LICENSES.txt.
+.SH SEE ALSO
+.BR systemctl (1),
+.BR journalctl (1),
+.BR ufw (8)
+.SH AUTHOR
+Urajmal, https://github.com/Urajmal
+.SH COPYRIGHT
+Copyright (c) 2026 Urajmal. MIT License: see /usr/share/doc/mt-web/copyright.
+Source: https://github.com/Urajmal/mt-web-overseer

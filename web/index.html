@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MikroTik Web Overseer</title>
+<link rel="icon" href="/icon.svg">
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<form id="login" hidden></form>
+<aside>
+  <div class="brand"><img src="/icon.svg" alt="" width="28" height="28"><span>MikroTik Web Overseer</span></div>
+  <nav id="nav" aria-label="Sections"></nav>
+</aside>
+<div class="main">
+  <header>
+    <h1 id="title"></h1>
+    <span id="demo" class="badge demo" hidden title="These are simulated routers, not your own">DEMO</span>
+    <div class="grow"></div>
+    <select id="client" aria-label="Client"></select>
+    <select id="place" aria-label="Location"></select>
+    <select id="device" aria-label="Device"></select>
+    <button id="reload" class="btn"></button>
+    <button id="theme" class="btn icon"></button>
+    <span id="who" class="badge" hidden title="You are logged in as this user"></span>
+    <button id="logout" class="btn"></button>
+  </header>
+  <div id="cert-warning" hidden></div>
+  <main id="view"></main>
+</div>
+<div id="toasts" role="status" aria-live="polite"></div>
+<div id="tip" hidden></div>
+<noscript>This page needs JavaScript.</noscript>
+<script src="/app.js" type="module"></script>
+</body>
+</html>

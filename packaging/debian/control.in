@@ -1,0 +1,16 @@
+Package: mt-web
+Version: @VERSION@
+Architecture: @ARCH@
+Maintainer: mt-web local build <root@localhost>
+Installed-Size: @SIZE@
+Depends: @DEPENDS@
+Section: net
+Priority: optional
+Description: MikroTik Web Overseer: one web page for all your MikroTik routers
+ Shows and manages MikroTik routers on RouterOS 6 and 7 from one web page,
+ over HTTPS and behind a login. Runs as the systemd service mt-web under
+ its own user. Settings are in /etc/mt-web.conf, data in /var/lib/mt-web.
+ .
+ After the installation, set the login of the web page:
+   sudo -u mt-web mt-web set-login && sudo systemctl restart mt-web
+ /usr/share/doc/mt-web/INSTALL-UBUNTU.md has every step.

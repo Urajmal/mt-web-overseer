@@ -1,0 +1,9 @@
+# The webpage runs without special rights. It asks for an OS Update command by writing this file.
+[Unit]
+Description=Watch for an OS Update command of MikroTik Web Overseer
+
+[Path]
+PathChanged=/var/lib/mt-web/os.request
+
+[Install]
+WantedBy=multi-user.target

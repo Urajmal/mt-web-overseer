@@ -1,0 +1,11 @@
+# Installs an update that was requested on the page "About and updates". Started by mt-web-update.path.
+[Unit]
+Description=Install an update of MikroTik Web Overseer
+
+[Service]
+# Runs as root, because it installs a package. It installs only newer versions of mt-web that were signed by its owner.
+Type=oneshot
+ExecStart=/usr/bin/mt-web install-update
+StateDirectory=mt-web-update
+StateDirectoryMode=0755
+TimeoutStartSec=15min

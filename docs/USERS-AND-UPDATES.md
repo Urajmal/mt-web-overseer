@@ -1,0 +1,109 @@
+# Webpage users, export and import, OS Update, and updates from the page
+
+All of this is in the menu under **This webpage**, below everything about routers. Only the main login and users with the switch **Webpage settings** see it (About and updates: everybody, but only they can install updates).
+
+## Webpage users
+
+These users log in to the webpage. They are not users of your routers. Each user has a group and a list of routers.
+
+| Group | May, for the routers ticked for this user |
+|---|---|
+| **Full** | See and change: settings, updates, backups, downloads. May add routers; a router they add is given to them |
+| **Read** | See and reload the data, test connections, check whether RouterOS updates exist, read the log of these routers. Change nothing |
+| **Full** with **Webpage settings** | Everything, like the main login: all routers, also new ones, and all sections of This webpage |
+
+- A **new user gets no router** by itself. Tick the routers when you add the user. The routers are grouped by client and location; a tick at a client or a location ticks all its routers.
+- A user without all routers sees only their routers everywhere: Overview, every section, Updates and backups, the router list at the top, and in the Log only their own actions and what concerns their routers. The server refuses every request about another router itself; it is not only hidden in the page.
+- Only users with **Webpage settings** may rename or remove clients, choose the WireGuard hub, and change the size of the log, because these concern all routers.
+- The group read also cannot download files or router backups and cannot see WiFi passphrases, because they can hold secrets.
+- A user sees what is on their routers, also the text of scripts. Do not give a login to somebody who may not see a password that is written in a script.
+
+- **Add user:** name, password (at least 12 characters), group, webpage settings, routers.
+- **Password** and **Rights** log that user out at once. The others stay logged in.
+- **Remove** logs the user out at once.
+- You cannot remove yourself or change your own rights.
+- The **main login** is the one set on the server with `sudo -u mt-web mt-web set-login`. It always has everything and cannot be removed in the page. If you forget its password, run the command again; the other users stay. The command lists them.
+- Users made with version 0.5.0 keep what they had: all routers, and the group full also the webpage settings.
+- The log has a column **User** that shows who did what.
+
+## Export and import
+
+**Export** makes one file with all routers: names, clients, locations, connection labels, addresses, ports, protocols, usernames, **passwords**, accepted certificate fingerprints, the WireGuard hub and the Basic settings. Not in the file: webpage users, the log and router backups.
+
+1. Click **Export all routers**.
+2. The page shows the **export key**, for example `92ZT9-NDECD-9YWZG-ST7YG-2XUFU`. It is made now and saved nowhere. Write it down or put it into your password manager, apart from the file.
+3. Type the key again in **Type the export key again** and click **Export and download**. The browser saves `mt-web-overseer-routers-DATE.mtwo`.
+
+The file is encrypted with ChaCha20-Poly1305; the key for that is made from the export key with Argon2id. Without the export key nobody can read it, also not you. A changed file is refused.
+
+**Import** reads such a file, here or on another server:
+
+1. Choose the file, type its export key.
+2. Choose **Add and update** (routers of the file are added; one that is here already with the same address and port gets the settings and password of the file; other routers stay) or **Replace all** (all routers and clients here are replaced by the file).
+3. Click **Check the file**. The page shows each router and whether it is **new** or **replaces** one. Nothing is changed yet.
+4. Click **Import N routers**. Every router is asked again with the imported settings.
+
+Routers keep their ids, so webpage users keep their ticked routers when you import on the same server. Import is refused while routers are being updated.
+
+## OS Update
+
+Runs commands of the server's Ubuntu from the page, and shows what they print:
+
+| Button | Runs |
+|---|---|
+| Look for new packages | `sudo apt update` |
+| List packages that can be updated | `apt list --upgradable` |
+| Install updates | `sudo apt upgrade` (answers yes, keeps your settings files) |
+| Install all updates, also ones that add or remove packages | `sudo apt full-upgrade` |
+| Remove packages that are no longer needed | `sudo apt autoremove` |
+| Delete downloaded package files | `sudo apt clean` |
+| Look for a new Ubuntu release | `do-release-upgrade -c` |
+| Upgrade to the new Ubuntu release | `sudo do-release-upgrade`, without questions |
+| Restart the server | `sudo reboot` |
+| Shut down the server | `sudo shutdown now` |
+
+- The box **This server** shows the Ubuntu version, the kernel, how long it runs, the free disk space and whether a restart is needed (and for which packages).
+- **Output** shows the text of the last command as it comes, and at the end whether it worked (exit code).
+- Restart, shut down and a new release ask you to type the name of the server first. These and the commands that install or remove packages are refused while routers are being updated.
+- After a restart, the page is back in about a minute. After a shutdown only somebody at the server can switch it on.
+- **A new Ubuntu release** takes 20 to 60 minutes and restarts the server. Make a backup of the server first. If it stops halfway, the server may not start, and only SSH or a screen at the server helps. When you can, run `sudo do-release-upgrade` over SSH instead.
+
+How it is protected: the webpage runs without special rights. It only writes the name of the command into `/var/lib/mt-web/os.request`. systemd sees that (`mt-web-os.path`) and starts `mt-web os-command` as root, which runs only the fixed command of the list above for that name, and writes the output into `/var/lib/mt-web-os`. To switch the whole feature off: `sudo systemctl disable --now mt-web-os.path`.
+
+## About and updates
+
+Shows the version, the owner, the license, what is new, and for users with webpage settings also updates.
+
+1. **Check for updates** asks GitHub (`Urajmal/mt-web-overseer`) for the newest version. The page also does it by itself when you open it, at most once a day.
+2. If there is a newer version, the button **Update** appears.
+3. The server downloads the package and checks its signature. Then it installs it and restarts the webpage. Log in again after about a minute.
+
+Your routers, users, certificate and settings stay. An update is refused while routers are being updated. Make a backup before (UPDATE-BACKUP-REMOVE.md).
+
+Until the first version is published on GitHub, the page says "none published yet".
+
+### How it is protected
+
+- The webpage runs without special rights and cannot install anything itself. It saves the package and asks a small helper, the systemd units `mt-web-update.path` and `mt-web-update.service`, which run as root.
+- The helper installs a package only when it is signed with the owner's private release key, is `mt-web`, and is newer than the installed version. Somebody who gets into the GitHub account, but does not have the key, cannot send your server a program.
+- The server needs to reach `api.github.com`, `github.com` and `release-assets.githubusercontent.com` on port 443.
+
+To switch updates from the page off: `sudo systemctl disable --now mt-web-update.path`
+
+### When it does not work
+
+| You see | Do |
+|---|---|
+| "The installation did not start" | `systemctl status mt-web-update.path`, then `sudo systemctl enable --now mt-web-update.path` |
+| "The installation failed" | `journalctl -u mt-web-update` shows the whole text of apt |
+| "was installed, but it does not start" | TROUBLESHOOTING.md, "The service does not start" |
+| "is not signed with the key" | Do not install this package by hand either. Ask the owner |
+| "GitHub refuses more questions" | Wait an hour |
+
+### Moving the repository on GitHub
+
+From 0.5.1 on, the page asks `Urajmal/mt-web-overseer`. Version 0.5.0 asked `Urajmal/mt-web`. Only the owner or an admin of the repository can do this.
+
+- If `Urajmal/mt-web` exists: rename it with `gh repo rename mt-web-overseer -R Urajmal/mt-web`. GitHub then sends git and web visitors of the old name on to the new one. Never create a new repository called `mt-web` afterwards, or that stops.
+- If it does not exist: create `Urajmal/mt-web-overseer`, push the source, then publish with `bash packaging/release.sh --publish`.
+- A server that still runs 0.5.0 may not find the new name by itself. Install the current version by hand once, for example `sudo apt install ./mt-web_0.7.0-1_amd64.deb`. After that, **Check for updates** works.

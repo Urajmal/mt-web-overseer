@@ -1,0 +1,68 @@
+# Changelog
+
+All published and unpublished versions of MikroTik Web Overseer (`mt-web`), newest first.
+Made from `packaging/debian/changelog` by `packaging/changelog-md.sh`. Do not edit by hand.
+
+## 0.7.0 (2026-12-21)
+
+- The first public release on GitHub (Urajmal/mt-web-overseer), under the MIT license. Made by Urajmal. Contains everything of 0.5.1 to 0.6.0, which were never published.
+- Webpage users get chosen routers: when you add a user, you tick the routers (by client and location) that this user may see, and with the group full also change. A new user gets no router by itself.
+- New tick "Webpage settings" for users of the group full: all routers, and the sections of This webpage. Users from 0.5.0 keep what they had.
+- New section "Export and import": all routers with usernames and passwords in one encrypted file. The key is made at the export and asked again at the import. Import adds and updates, or replaces all.
+- New section "OS Update": apt update, upgrade, full-upgrade, autoremove and clean, a new Ubuntu release, restart and shutdown of the server, with the output of each command. Runs through a small helper (mt-web-os.path) that runs only these fixed commands.
+- Overview: small, medium and large cards, each with more data, and a list with one line per router. The page remembers the choice.
+
+## 0.6.0 (2026-12-21)
+
+- Prepared as the first public release, never published: its changes came out with 0.7.0.
+- About and updates shows the license, the source and a link to the manual of this version.
+- New manual FIRST-STEPS.md: after installing, the main login, more webpage users and the user on each router, step by step.
+- New manual UNINSTALL-UBUNTU.md: remove, purge or delete everything for good, clean up the firewall and routers, check nothing is left.
+- All manuals in one PDF, plus a short NFO, attached to the release.
+- The package installs the licenses of all bundled Rust crates in /usr/share/doc/mt-web/THIRD-PARTY-LICENSES.txt.
+- Also contains 0.5.1 to 0.5.3, which were never published: the new name, the label "Public IP or Cloud address", and the Cloud address and Public IP on the router cards.
+- Updates and backups opens again on a server that never ran an update. It stopped with "Cannot read properties of null (reading 'filter')".
+- Updates and backups also opens when queue.json or state.json holds something this version does not know, and says "No routers" when the table is empty.
+
+## 0.5.3 (2026-12-21)
+
+- Every router card on the Overview, and the card on a router's own page, shows the Cloud address (IP Cloud DNS name, such as &lt;serial&gt;.sn.mynetname.net) and the Public IP the router reports.
+- "off" means DDNS is off on the router, "not yet" that it is on but the router has no answer yet. The lines are left out when IP Cloud cannot be read; the router still counts as online.
+- The Overview search also finds routers by these two values.
+
+## 0.5.2 (2026-12-20)
+
+- The connection label "Public IP" is now "Public IP or Cloud address" in the list of suggestions of a device (Cloud address: the MikroTik IP Cloud name, such as &lt;serial&gt;.sn.mynetname.net).
+- Devices saved with the label "Public IP" get the new text once, at the first start of this version. The program prints how many were changed.
+- A label typed as "Public IP" later is kept as typed.
+
+## 0.5.1 (2026-12-20)
+
+- The program is now called MikroTik Web Overseer. Nothing else changes: the package, command, service and folders are still called mt-web.
+- Updates come from GitHub Urajmal/mt-web-overseer. A server with 0.5.0 gets this version by hand once (sudo apt install ./mt-web_0.5.1-1_amd64.deb).
+- A newly made certificate carries the new name. A certificate that already exists stays as it is, so its fingerprint does not change.
+
+## 0.5.0 (2026-12-20)
+
+- The settings of the webpage itself are in their own block at the end of the menu, below everything about routers.
+- New section "Webpage users": more people can log in, with the group full (everything) or read (look and reload, change nothing).
+- New section "About and updates": version, owner and changes, and a button that installs new versions from GitHub. Only packages signed by the owner are installed.
+- The log shows which user did something.
+
+## 0.4.0 (2026-12-20)
+
+- New section "Webpage certificate": Let's Encrypt with automatic renewal (HTTP check on port 80, or DNS check via Cloudflare), or an uploaded certificate, for one DNS name. The IP address keeps its certificate.
+- The HTTPS port can be changed in the web page.
+- The service may open ports below 1024. Port 80 is open only while Let's Encrypt checks.
+- New manual LETS-ENCRYPT.md and command "mt-web port".
+
+## 0.3.1 (2026-12-20)
+
+- Failed and refused logins can no longer push the other entries out of the log.
+- use-cert, new-cert and set-login work with the rights of the service user inside the data folder, so a link planted there cannot lead root to another folder.
+
+## 0.3.0 (2026-12-18)
+
+- First Ubuntu package of MikroTik Web Manager 0.3.0, for Ubuntu Server 22.04 and 24.04 on amd64.
+- Program in /usr/bin, service mt-web, settings in /etc/mt-web.conf, data in /var/lib/mt-web: the same settings and data as install.sh.
+- Takes over a setup made by install.sh and keeps its data and login.

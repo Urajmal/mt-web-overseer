@@ -1,0 +1,16 @@
+# Runs a command that was requested on the page "OS Update". Started by mt-web-os.path.
+[Unit]
+Description=OS Update command of MikroTik Web Overseer
+
+[Service]
+# Runs as root, because apt and reboot need it. It runs only the fixed commands of the page:
+# apt-get update, upgrade, dist-upgrade, autoremove, clean, apt list --upgradable,
+# do-release-upgrade -c, do-release-upgrade, systemctl reboot and systemctl poweroff.
+Type=oneshot
+ExecStart=/usr/bin/mt-web os-command
+StateDirectory=mt-web-os
+StateDirectoryMode=0755
+# A new Ubuntu release can take an hour.
+TimeoutStartSec=infinity
+# Not stopped when mt-web itself is updated by apt.
+KillMode=process

@@ -1,0 +1,12 @@
+# Files that stay on the working branch and never go to the public repository (packaging/public-tree.sh).
+# One git pathspec per line. These are the working notes of the agent runs and the morning steps:
+# they name local folders and tools that do not belong to the program.
+GRILL*.md
+NOTES*.md
+SPEC*.md
+TASK*.md
+DONE*.md
+PUBLISH.md
+TEST-REPORT.md
+.agent-runs*
+packaging/private-words.txt
