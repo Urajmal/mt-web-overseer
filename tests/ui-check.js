@@ -38,15 +38,18 @@ const brand = document.querySelector('aside .brand span');
 check(brand.textContent === 'MikroTik Web Overseer', 'sidebar name');
 check(brand.offsetHeight <= 3.2 * parseFloat(getComputedStyle(brand).fontSize), 'sidebar name at most two lines, as the old name: ' + brand.offsetHeight + 'px');
 await until('offline', () => document.querySelector('.device.offline'));
-await until('update checks', () => all('.device').filter((d) => /RouterOS \S+ available/.test(d.textContent)).length === 4);
+await until('update checks', () => /\d|!/.test(document.querySelector('#nav a.pinned .count')?.textContent ?? ''));
+await sleep(1000);
+// 0.8.0: the cards show no connection label and no update state; the Updates page does.
+check(all('.device').every((d) => !/available|up to date|not checked|WireGuard/.test(d.textContent)), 'no label and no update state on the cards');
+const broken = await until('red number next to Overview', () => { const b = document.querySelector('#nav a[data-key=overview] .count.broken'); return b && !b.hidden && b; });
+check(broken.textContent === String(all('.device.offline, .device.problem').length) && broken.title.includes('Pool house'), `red number ${broken.textContent}: ${broken.title}`);
+const tools = all('.device')[0].querySelector('.actions');
+check(['Connect', 'Device settings', 'Copy address', 'Rename', 'Remove'].every((x) => tools.textContent.includes(x) || tools.querySelector(`[aria-label="${x}"],[title="${x}"]`)), 'Rename and Remove next to Connect: ' + tools.textContent);
+
 check(all('.device').length === 5 && all('.client').length === 3, 'five cards of three clients');
-for (const x of ['Example Bakery', 'Town', 'WireGuard', 'RB5009UG+S+', '7.26', 'Uptime', 'Temperature', 'CPU', 'Memory', 'Disk', 'RouterOS 7.27 available']) check(all('.device')[0].textContent.includes(x), x);
+for (const x of ['Example Bakery', 'Town', 'RB5009UG+S+', '7.26', 'Uptime', 'Temperature', 'CPU', 'Memory', 'Disk']) check(all('.device')[0].textContent.includes(x), x);
 check(document.querySelector('.device.offline').textContent.includes('Last seennever'), 'last seen');
-for (const name of ['Branch', 'Reception']) {
-  const card = all('.device').find((d) => d.textContent.includes(name));
-  const label = all('.badge', card).find((b) => b.textContent === 'Public IP or Cloud address');
-  check(label && label.getClientRects().length === 1 && label.getBoundingClientRect().right <= card.getBoundingClientRect().right, `${name}: label "Public IP or Cloud address" on one line inside the card`);
-}
 // Cloud address and Public IP from IP Cloud, right after RouterOS, inside the card.
 const fact = (card, k) => { const dt = all('dt', card).find((x) => x.textContent === k); return dt?.nextElementSibling; };
 for (const [name, cloud, ip] of [['Branch', 'demob7a1.sn.mynetname.net', '203.0.113.24'], ['Reception', 'demob7a2.sn.mynetname.net', '203.0.113.57'], ['Office', 'off', 'unknown'], ['Workshop', 'off', 'unknown']]) {
@@ -75,7 +78,7 @@ return visible();
 //# 01aa-nav-pinned
 const first = document.querySelector('#nav a');
 check(first.textContent.trim().startsWith('Updates and backups') && first.classList.contains('pinned'), `first entry: ${first.textContent}`);
-check(first.parentElement.classList.contains('pinned-group') && document.querySelectorAll('#nav a')[1].textContent.trim() === 'Overview', 'own block, Overview next');
+check(first.parentElement.classList.contains('pinned-group') && document.querySelectorAll('#nav a')[1].querySelector('.grow').textContent.trim() === 'Overview', 'own block, Overview next');
 check(getComputedStyle(first).borderTopStyle === 'solid' && getComputedStyle(first).fontWeight >= 600, 'marked');
 // The cut-off queue from ui-check.ps1 is not dismissed yet, so the count says "!".
 await until('count', () => first.querySelector('.count')?.textContent === '!');
@@ -105,7 +108,7 @@ await go('#/overview', 'Branch');
 await sleep(1500);
 check(!document.getElementById('cut-notice'), 'stays dismissed');
 // Now the count shows the routers with an update waiting, as the cards do.
-const waiting = all('.device').filter((d) => /available/.test(d.textContent)).length;
+const waiting = 4;  // as at the start: the cards no longer show it
 const count = await until('number', () => /^\d+$/.test(document.querySelector('#nav a.pinned .count').textContent) && document.querySelector('#nav a.pinned .count'));
 check(Number(count.textContent) === waiting && waiting > 0 && !count.hidden, `count ${count.textContent}, cards ${waiting}`);
 check(getComputedStyle(count).backgroundColor !== getComputedStyle(document.querySelector('.badge.bad') ?? document.body).backgroundColor, 'not red');
@@ -559,7 +562,7 @@ check(added.textContent.includes('Read') && added.textContent.includes(`4 of ${r
 await go('#/about', 'What is new');
 const aboutText = document.getElementById('view').textContent;
 check(document.querySelector('#nav a[aria-current]').getBoundingClientRect().bottom <= innerHeight, 'the open entry is in view');
-for (const x of ['MikroTik Web Overseer', '0.7.0', 'Urajmal', 'The demo cannot be updated', 'shows the Cloud address', 'MIT License', 'github.com/Urajmal/mt-web-overseer', '/usr/share/doc/mt-web/copyright', 'first public release']) check(aboutText.includes(x), x);
+for (const x of ['MikroTik Web Overseer', '0.8.0', 'Bad row id', 'Urajmal', 'The demo cannot be updated', 'shows the Cloud address', 'MIT License', 'github.com/Urajmal/mt-web-overseer', '/usr/share/doc/mt-web/copyright', 'first public release']) check(aboutText.includes(x), x);
 
 //# 26g-read-login
 await click('Log out');
@@ -610,6 +613,10 @@ await click('Small');
 await until('small', () => all('.device.small').length === routerCount());
 check(all('.meter').length === 0 && !all('dt').some((x) => x.textContent === 'Model'), 'small: no meters, no model');
 check(all('.device.small')[0].textContent.includes('RouterOS') && all('.device.small')[0].textContent.includes('Uptime'), 'small: version and uptime');
+// The cards fill the window: Example Bakery (2) and the next client share the first row.
+const tops = all('.device.small').slice(0, 4).map((d) => Math.round(d.getBoundingClientRect().top));
+check(new Set(tops.slice(0, 3)).size === 1, 'cards of several clients share a row when there is room: ' + tops);
+check(all('.device').every((d) => { const a = d.querySelector('.card-actions'); return a && new Set([...a.querySelectorAll('button')].map((b) => Math.round(b.getBoundingClientRect().top))).size === 1; }), 'the buttons of each card on one row');
 
 //# 26n-medium
 await click('Medium');
@@ -627,6 +634,10 @@ check(all('table.router-list tbody tr').filter((r) => !r.hidden).length === 1, '
 document.querySelector('input[type=search]').value = '';
 document.querySelector('input[type=search]').dispatchEvent(new Event('input'));
 check(localStorage.getItem('cards') === 'list', 'the choice is saved in the browser');
+// The columns have the same widths in the tables of all clients.
+const edges = all('table.router-list').map((tb) => [...tb.querySelectorAll('thead th')].map((th) => Math.round(th.getBoundingClientRect().left)).join());
+check(edges.length > 1 && new Set(edges).size === 1, 'same column widths in every client: ' + edges.join(' | '));
+check(all('table.router-list tbody tr').every((r) => !/WireGuard|available|up to date/.test(r.textContent)), 'list: no label and no update state');
 await go('#/log', 'device added');
 await go('#/overview', 'Branch');
 await until('remembered', () => all('table.router-list tbody tr').length === routerCount());

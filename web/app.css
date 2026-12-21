@@ -292,3 +292,22 @@ input[type=file] { padding: 6px; border: 1px solid var(--line2); border-radius: 
 pre.output { margin: 10px 0 0; padding: 12px 14px; background: #111317; color: #d6d9de; border-radius: 10px; max-height: 460px; overflow: auto;
   white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.5 "Cascadia Mono", Consolas, monospace; }
 @media (max-width: 860px) { .os-command .btn { min-width: 0; width: 100%; } .segmented .btn { padding: 0 8px; } }
+
+/* Overview (0.8.0): the clients flow next to each other, so the cards fill the window like on the DNS page.
+   Each client asks for room for its own cards (--n); a client with more cards than fit takes a whole row. */
+.client-flow { --card: 360px; --gap: 18px; display: flex; flex-wrap: wrap; gap: 14px var(--gap); align-items: flex-start; }
+.client-flow.small { --card: 250px; --gap: 12px; }
+.client-flow.large { --card: 440px; }
+.client-flow > .client { flex: 1 1 calc(var(--n, 1) * (var(--card) + var(--gap)) - var(--gap)); min-width: min(var(--card), 100%); margin-bottom: 0; }
+.client-flow .cards { grid-template-columns: repeat(auto-fit, minmax(min(var(--card), 100%), 1fr)); gap: var(--gap); }
+.card-actions { flex-wrap: nowrap; gap: 6px; }
+.btn.quiet-danger, .btn.quiet-danger svg { color: var(--bad); }
+/* List: the same column widths for every client. */
+.router-list { table-layout: fixed; width: 100%; min-width: 1180px; }
+.router-list th, .router-list td { overflow: hidden; text-overflow: ellipsis; }
+.router-list col.c-pick { width: 40px; } .router-list col.c-name { width: 15%; } .router-list col.c-place { width: 9%; }
+.router-list col.c-state { width: 96px; } .router-list col.c-os { width: 9%; } .router-list col.c-model { width: 12%; }
+.router-list col.c-ip { width: 10%; } .router-list col.c-cloud { width: 15%; } .router-list col.c-cpu { width: 56px; }
+.router-list col.c-up { width: 8%; } .router-list col.c-backup { width: 9%; } .router-list col.c-tools { width: 176px; }
+nav a .count.broken { background: var(--bad); color: #fff; border-radius: 50%; min-width: 20px; padding: 0 4px; }
+nav a .count.broken + .count, nav a .count + .count.broken { margin-left: 4px; }

@@ -3,6 +3,16 @@
 All published and unpublished versions of MikroTik Web Overseer (`mt-web`), newest first.
 Made from `packaging/debian/changelog` by `packaging/changelog-md.sh`. Do not edit by hand.
 
+## 0.8.0 (2026-12-21)
+
+- Fixed: RSC and Backup ended with "could not be copied here: Bad row id" on RouterOS versions that give files ids of another kind. The file is now found by its name.
+- Shorter names of RSC and BACKUP files: the router name and the date as ddmmyy, for example hAP-FW-Trcko-211226.backup. A second file on the same day gets -2, -3.
+- Overview: the cards of all clients fill the window, so more cards stand in one row when there is room.
+- Overview: Rename and Remove are next to Connect, Device settings and Copy address, in one row on every card and in the list.
+- Overview: no connection label and no "up to date" state on the cards and in the list. The router page and Updates and backups still show them.
+- Overview list: the columns have the same widths for every client.
+- A router that cannot be reached no longer puts a red bar on every page. A red number next to Overview in the menu counts these routers; point at it to read why.
+
 ## 0.7.0 (2026-12-21)
 
 - The first public release on GitHub (Urajmal/mt-web-overseer), under the MIT license. Made by Urajmal. Contains everything of 0.5.1 to 0.6.0, which were never published.

@@ -591,7 +591,9 @@ impl Sim {
                 self.growing.lock().unwrap().insert(name.clone(), 0);
                 let id = self.next_id.fetch_add(1, Ordering::SeqCst);
                 let kind = if cmd == "save" { "backup" } else { "script" };
-                menus.get_mut("file").unwrap().as_array_mut().unwrap().push(json!({".id": format!("*{id:X}"), "name": name, "type": kind, "size": "0"}));
+                // Some RouterOS versions give files ids that are not `*` and hex: the cause of "Bad row id" in 0.7.0.
+                let row_id = if self.fault("name-ids") { format!("*{name}") } else { format!("*{id:X}") };
+                menus.get_mut("file").unwrap().as_array_mut().unwrap().push(json!({".id": row_id, "name": name, "type": kind, "size": "0"}));
                 Ok(json!([]))
             }
             ("file", "read") if crate::update::version_key(menus["system/resource"]["version"].as_str().unwrap()).0 >= vec![7, 13] => {

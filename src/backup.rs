@@ -1,6 +1,6 @@
 //! RSC and BACKUP files: made on the router, waited for, and copied to this server where the version allows it.
 //! Nothing here ever deletes a backup, on either side.
-use crate::api::{describe, download, fail, list, router, text, written, Res};
+use crate::api::{describe, download_named, fail, list, router, text, written, Res};
 use crate::client::{Client, Error};
 use crate::config::Limits;
 use crate::files::{private_dir, private_options, private_write, random_id};
@@ -62,16 +62,18 @@ pub fn make(c: &Client, kind: Kind, limits: &Limits) -> Res<Made> {
     let files = router(c.get("file?.proplist=.id,name,type,size"))?;
     // Routers with a `flash` folder keep everything outside it in memory, where a restart deletes it.
     let flash = list(&files).any(|f| f["name"] == "flash" && text(f, "type") == "directory");
-    let stamp: String = utc_now().chars().filter(|c| !"-:".contains(*c)).map(|c| if c == 'T' { '-' } else { c }).collect();
-    let base = format!("{}{name}-{stamp}", if flash { "flash/" } else { "" });
+    // Short: the router name and the date as ddmmyy (UTC). A second file on the same day gets -2, -3 and so on.
+    let first = format!("{}{name}-{}", if flash { "flash/" } else { "" }, short_date(&utc_now()));
+    let taken = |n: &str| list(&files).any(|f| f["name"] == format!("{n}.{}", kind.ending()));
+    let base = (1..).map(|n| if n == 1 { first.clone() } else { format!("{first}-{n}") }).find(|n| !taken(n)).unwrap();
     let (path, key) = match kind {
         Kind::Backup => ("system/backup/save", "name"),
         Kind::Rsc => ("export", "file"),
     };
     written(c.call_wait("POST", path, Some(&json!({key: base})), false, SLOW.max(limits.answer)))?;
     let file = format!("{base}.{}", kind.ending());
-    let id = wait_for(c, &file, limits)?;
-    match download(c, &id) {
+    wait_for(c, &file, limits)?;
+    match download_named(c, &file) {
         Ok(data) if data.is_empty() => fail(502, "router", format!("{file} arrived empty")),
         Ok(data) => Ok(Made { file, data: Some(data) }),
         Err(_) if !reads_files => Ok(Made { file, data: None }),
@@ -83,7 +85,7 @@ pub fn make(c: &Client, kind: Kind, limits: &Limits) -> Res<Made> {
 }
 
 /// The router writes in the background. The file is finished when it is not empty and has the same size twice.
-fn wait_for(c: &Client, file: &str, limits: &Limits) -> Res<String> {
+fn wait_for(c: &Client, file: &str, limits: &Limits) -> Res<()> {
     let end = Instant::now() + limits.file_wait;
     let mut last = String::new();
     loop {
@@ -94,7 +96,7 @@ fn wait_for(c: &Client, file: &str, limits: &Limits) -> Res<String> {
         let found = list(&files).find(|f| f["name"] == file);
         let size = found.map_or("", |f| text(f, "size"));
         if size == last && size.contains(|c: char| ('1'..='9').contains(&c)) {
-            return Ok(text(found.unwrap(), ".id").into());
+            return Ok(());
         }
         if Instant::now() > end {
             let secs = limits.file_wait.as_secs();
@@ -106,6 +108,12 @@ fn wait_for(c: &Client, file: &str, limits: &Limits) -> Res<String> {
         last = size.into();
         std::thread::sleep(limits.file_poll);
     }
+}
+
+/// `2026-12-21T01:28:30Z` becomes `211226`.
+pub fn short_date(utc: &str) -> String {
+    let d = |r: std::ops::Range<usize>| utc.get(r).unwrap_or("00");
+    format!("{}{}{}", d(8..10), d(5..7), d(2..4))
 }
 
 /// Letters that every system accepts in a file name.
@@ -205,5 +213,14 @@ impl Shelf {
             return fail(500, "local", "This backup no longer has its original size, so it is not handed out");
         }
         Ok(data)
+    }
+}
+
+#[cfg(test)]
+mod short_name {
+    #[test]
+    fn date_is_ddmmyy() {
+        assert_eq!(super::short_date("2026-12-21T01:28:30Z"), "211226");
+        assert_eq!(super::short_date("2027-01-05T23:59:59Z"), "050127");
     }
 }

@@ -725,9 +725,9 @@ function deviceCard(d, c, now, full, size = 'large') {
       h('div', { class: 'grow' }),
       how === 'waiting' ? badge('checking…') : how === 'online' ? badge('online', 'good', 'check') : badge(how, 'bad', 'close')),
     h('div', { class: 'chips' },
-      d.label && badge(d.label, 'accent'),
+      full && d.label && badge(d.label, 'accent'),
       !d.encrypted && h('span', { class: 'badge warn', title: 'The password and all data cross the network unencrypted' }, 'not encrypted'),
-      updateBadges(c?.update)),
+      full && updateBadges(c?.update)),
     h('dl', null, facts.filter((f) => f && f[1]).map(([k, v]) => [h('dt', null, k), h('dd', null, v)])),
     how === 'online' && mid && [
       meter('CPU', r.cpu ?? 0, 100, `${r.cpu ?? '?'} %`),
@@ -735,20 +735,52 @@ function deviceCard(d, c, now, full, size = 'large') {
       big && r.disk?.[1] && meter('Disk', ...use(r.disk)),
     ],
     c?.error && (full ? errorBanner(c.error) : h('p', { class: 'why' }, c.error.error)),
-    !mid ? h('div', { class: 'actions' }, iconButton('Connect', 'plug', (e) => connect(d, e.currentTarget)), iconButton('Copy address', 'copy', () => copyAddress(d)),
-      state.full && iconButton('Device settings', 'gear', () => deviceForm(d))) : h('div', { class: 'actions' },
+    full ? h('div', { class: 'actions' },
       button('Connect', 'plug', (e) => connect(d, e.currentTarget), 'small'),
-      !state.full ? button('Copy address', 'copy', () => copyAddress(d), 'small') : full ? [
+      !state.full ? button('Copy address', 'copy', () => copyAddress(d), 'small') : [
         !d.encrypted && button(d.proto === 'http' ? 'Enable HTTPS' : 'Enable API-SSL', 'lock', () => makeSecure(d), 'small'),
         certButton(d, r),
-        how === 'online' && button('Rename router', 'edit', async (e) => {
-          const t = state.sections[0].tables[0];
-          const answer = await busy(e.currentTarget, () => ask(`rows/${t.key}`, d.id));
-          if (answer.rows) openForm(t, d.id, answer.rows[0]); else toast(answer.error);
-        }, 'small'),
+        how === 'online' && button('Rename router', 'edit', (e) => renameRouter(d, e.currentTarget), 'small'),
         button('Copy address', 'copy', () => copyAddress(d), 'small'), button('Device settings', 'gear', () => deviceForm(d), 'small'),
-      ] : [h('div', { class: 'grow' }), iconButton('Copy address', 'copy', () => copyAddress(d)), iconButton('Device settings', 'gear', () => deviceForm(d))]),
+      ]) : cardActions(d, how, size),
   ];
+}
+
+/** The buttons of a card on the Overview, all in one row: Connect, Device settings, Copy address, Rename, Remove. */
+function cardActions(d, how, size) {
+  const one = (title, ic, go, kind) => iconButton(title, ic, go, kind);
+  return h('div', { class: `actions card-actions ${size}` },
+    button('Connect', 'plug', (e) => connect(d, e.currentTarget), 'small'), h('div', { class: 'grow' }),
+    state.full && one('Device settings', 'gear', () => deviceForm(d)),
+    one('Copy address', 'copy', () => copyAddress(d)),
+    state.full && how === 'online' && one('Rename', 'edit', (e) => renameRouter(d, e.currentTarget)),
+    state.full && one('Remove', 'trash', () => removeDevice(d), 'quiet-danger'));
+}
+
+/** Renames the router itself (System > Identity), as on the router's page. */
+async function renameRouter(d, btn) {
+  const t = state.sections[0].tables[0];
+  const answer = await busy(btn, () => ask(`rows/${t.key}`, d.id));
+  if (answer.rows) openForm(t, d.id, answer.rows[0]); else toast(answer.error);
+}
+
+/** Removes the router from this page after a question. Nothing changes on the router. */
+function removeDevice(d, done = () => {}) {
+  dialog(`Remove ${d.name} from this page?`, (b, f, shut) => {
+    b.append(h('p', null, 'Nothing changes on the router. Its saved address and password are deleted here.'));
+    f.append(button('Cancel', null, shut), button('Remove device', 'trash', async () => {
+      try {
+        await api('DELETE', `devices/${d.id}`);
+        shut();
+        done();
+        await refreshDevices();
+        render();
+        toast(`${d.name} removed`);
+      } catch (e) {
+        b.append(errorBanner(e));
+      }
+    }, 'danger'));
+  });
 }
 
 
@@ -760,21 +792,23 @@ function deviceRow(d, c, now) {
   return [
     h('td', { class: 'tight' }, h('input', { type: 'checkbox', class: 'pick-one', 'aria-label': `Select ${d.name}`, checked: state.picked.has(d.id),
       onchange: (e) => { state.picked[e.target.checked ? 'add' : 'delete'](d.id); state.onPick?.(); } })),
-    h('td', null, h('a', { class: 'open', href: link('overview', d.id) }, h('strong', null, d.name)), d.label && [' ', badge(d.label, 'accent')],
+    h('td', null, h('a', { class: 'open', href: link('overview', d.id) }, h('strong', null, d.name)),
       !d.encrypted && [' ', h('span', { class: 'badge warn', title: 'The password and all data cross the network unencrypted' }, 'not encrypted')]),
     h('td', null, d.location),
     h('td', { class: 'tight' }, how === 'waiting' ? badge('checking…') : how === 'online' ? badge('online', 'good', 'check') : h('span', { title: c?.error?.error ?? '' }, badge(how, 'bad', 'close'))),
-    h('td', null, h('div', null, r.version ?? ''), h('div', { class: 'chips' }, updateBadges(c?.update))),
+    h('td', null, r.version ?? ''),
     h('td', null, r.model ?? ''),
     h('td', { class: 'mono' }, r.cloud?.ip ?? ''),
     h('td', { class: 'mono' }, r.cloud?.name ?? ''),
     h('td', { class: 'num' }, how === 'online' && r.cpu !== undefined ? `${r.cpu} %` : ''),
     h('td', null, how === 'online' ? shortTime(r.uptime) : how === 'waiting' ? '' : ['seen ', seen]),
     h('td', null, c ? (c.backup ? when(c.backup) : 'none') : ''),
-    h('td', { class: 'tools' }, iconButton('Connect', 'plug', (e) => connect(d, e.currentTarget)), iconButton('Copy address', 'copy', () => copyAddress(d)),
-      state.full && iconButton('Device settings', 'gear', () => deviceForm(d))),
+    h('td', { class: 'tools' }, iconButton('Connect', 'plug', (e) => connect(d, e.currentTarget)), state.full && iconButton('Device settings', 'gear', () => deviceForm(d)),
+      iconButton('Copy address', 'copy', () => copyAddress(d)), state.full && how === 'online' && iconButton('Rename', 'edit', (e) => renameRouter(d, e.currentTarget)),
+      state.full && iconButton('Remove', 'trash', () => removeDevice(d))),
   ];
 }
+const LIST_COLS = ['pick', 'name', 'place', 'state', 'os', 'model', 'ip', 'cloud', 'cpu', 'up', 'backup', 'tools'];
 const LIST_HEAD = ['', 'Router', 'Location', 'State', 'RouterOS', 'Model', 'Public IP', 'Cloud address', 'CPU', 'Uptime', 'Last backup', ''];
 const SIZES = [['small', 'Small', 'grid'], ['medium', 'Medium', 'grid'], ['large', 'Large', 'grid'], ['list', 'List', 'list']];
 
@@ -844,6 +878,8 @@ function overview(view, mine) {
     if (mine !== visit) return;
     now = v.now;
     for (const c of v.cards) known.set(c.device, c);
+    state.cardList = v.cards;
+    paintBroken();
     for (const d of devices) paintCard(slots.get(d.id), d, known.get(d.id), now, full);
     after();
   };
@@ -862,7 +898,7 @@ function overview(view, mine) {
     const groups = state.clients.map((c) => {
       const own = devices.filter((d) => d.client === c.id);
       const n = h('span', { class: 'muted' });
-      const body = listed ? h('div', { class: 'card scroll' }, h('table', { class: 'router-list' }, h('thead', null, h('tr', null, LIST_HEAD.map((x) => h('th', null, x)))), h('tbody', null, own.map((d) => slots.get(d.id)))))
+      const body = listed ? h('div', { class: 'card scroll' }, h('table', { class: 'router-list' }, h('colgroup', null, LIST_COLS.map((k) => h('col', { class: `c-${k}` }))), h('thead', null, h('tr', null, LIST_HEAD.map((x) => h('th', null, x)))), h('tbody', null, own.map((d) => slots.get(d.id)))))
         : h('div', { class: `cards ${state.size}` }, own.map((d) => slots.get(d.id)));
       return { own, n, el: h('section', { class: 'client' }, clientHeading(c, state.devices.filter((d) => d.client === c.id), n), own.length ? body : '') };
     });
@@ -882,6 +918,8 @@ function overview(view, mine) {
         // A client without any device stays visible, so that it can be renamed or removed.
         g.el.hidden = !list.length && (g.own.length > 0 || state.filter !== '' || state.client !== '' || state.place !== '');
         g.n.textContent = `${g.own.length} ${g.own.length === 1 ? 'router' : 'routers'}`;
+        // How many cards this client wants in a row: clients share a row when the window has room (CSS .client-flow).
+        g.el.style.setProperty('--n', String(Math.max(1, list.length)));
       }
       none.hidden = shown().length > 0;
       count.textContent = `${shown().filter((d) => stateOf(known.get(d.id)) === 'online').length} of ${shown().length} online`;
@@ -899,7 +937,7 @@ function overview(view, mine) {
         onclick: () => { state.size = k; localStorage.setItem('cards', k); render(); } }, icon(ic), title)));
     view.replaceChildren(h('div', { class: 'bar' }, search, count, h('div', { class: 'grow' }), sizes, test, state.full ? button('Add device', 'plus', () => deviceForm(), 'primary') : ''),
       notice,
-      ...groups.map((g) => g.el), none);
+      ...(listed ? groups.map((g) => g.el) : [h('div', { class: `client-flow ${state.size}` }, groups.map((g) => g.el))]), none);
   }
   repeat(3000, refresh);
 }
@@ -1959,20 +1997,7 @@ function deviceForm(d) {
     const tryIt = button('Test connection', 'plug', () => busy(tryIt, test));
     body.append(h('div', { class: 'fields' }, Object.values(c).map((x) => x.el)), plain, note);
     if (d) {
-      foot.append(button('Remove device', 'trash', () => dialog(`Remove ${d.name} from this page?`, (b, f, shut) => {
-        b.append(h('p', null, 'Nothing changes on the router. Its saved address and password are deleted here.'));
-        f.append(button('Cancel', null, shut), button('Remove device', 'trash', async () => {
-          try {
-            await api('DELETE', `devices/${d.id}`);
-            shut();
-            close();
-            await refreshDevices();
-            render();
-          } catch (e) {
-            b.append(errorBanner(e));
-          }
-        }, 'danger'));
-      })), h('div', { class: 'grow' }));
+      foot.append(button('Remove device', 'trash', () => removeDevice(d, close)), h('div', { class: 'grow' }));
     }
     foot.append(tryIt, anyway, save);
   });
@@ -2047,6 +2072,7 @@ function navCount(v) {
 }
 
 function paintNavCount() {
+  paintBroken();
   const c = navCount(state.updates);
   for (const a of document.querySelectorAll('#nav a.pinned')) {
     const el = a.querySelector('.count');
@@ -2065,11 +2091,24 @@ let navAsked = 0;
 async function refreshNavCount() {
   const me = ++navAsked;
   try {
-    const v = await api('GET', 'updates');
+    const [v, cards] = await Promise.all([api('GET', 'updates'), api('GET', 'cards')]);
     if (me !== navAsked) return;
     state.updates = v;
+    state.cardList = cards.cards;
     paintNavCount();
   } catch { /* the count simply stays as it was */ }
+}
+
+/** The red number next to Overview: routers in the current filter that cannot be reached. Instead of a bar on every page. */
+function paintBroken() {
+  const ids = new Map(state.devices.filter(passes).map((d) => [d.id, d]));
+  const bad = (state.cardList ?? []).filter((c) => ids.has(c.device) && c.error);
+  for (const el of document.querySelectorAll('#nav a .count.broken')) {
+    el.hidden = !bad.length;
+    el.textContent = bad.length > 9 ? '9+' : String(bad.length);
+    el.title = bad.map((c) => `${ids.get(c.device).name}: ${c.error.error}`).join('\n');
+    el.closest('a').setAttribute('aria-label', bad.length ? `Overview: ${bad.length} router${bad.length === 1 ? '' : 's'} cannot be reached` : 'Overview');
+  }
 }
 
 // ---- page ----
@@ -2123,7 +2162,8 @@ async function render() {
   document.title = `${title} - MikroTik Web Overseer`;
   fillDevices();
   const navLink = (x) => h('a', { href: link(x.key, device), 'aria-current': x === sec ? 'page' : null, class: PINNED.includes(x.key) ? 'pinned' : null, 'data-key': x.key },
-    icon(x.icon), h('span', { class: 'grow' }, x.title), PINNED.includes(x.key) && h('span', { class: 'count', hidden: true }));
+    icon(x.icon), h('span', { class: 'grow' }, x.title), PINNED.includes(x.key) && h('span', { class: 'count', hidden: true }),
+    x.key === 'overview' && h('span', { class: 'count broken', hidden: true }));
   $('nav').replaceChildren(
     h('div', { class: 'pinned-group' }, pinnedSections().map(navLink)),
     ...state.sections.filter((x) => !PINNED.includes(x.key) && !x.page).map(navLink),
@@ -2176,7 +2216,9 @@ async function render() {
         device !== 'all' && !devices[0].encrypted && plainWarning(devices[0]),
         !state.devices.length && h('div', { class: 'card empty-state' }, h('h2', null, 'No devices yet'), h('a', { class: 'btn primary', href: '#/overview' }, 'Go to Overview')),
         waiting.length > 0 && h('p', { class: 'muted' }, `Waiting for ${waiting.map((d) => d.name).join(', ')}…`),
-        results.filter((r) => r.error).map((r) => errorBanner(r, deviceName(r.device))),
+        // A router that cannot be reached is counted by the red number next to Overview, not shown as a bar here.
+        // With one router chosen, or for other errors, the bar stays.
+        results.filter((r) => r.error && (device !== 'all' || r.kind !== 'offline')).map((r) => errorBanner(r, deviceName(r.device))),
         results.length > 0 && (t.single ? singleView(t, results) : tableView(t, results)),
       ].flat().filter(Boolean));
       if (typing) view.querySelector('input[type=search]')?.focus();

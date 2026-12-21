@@ -41,8 +41,8 @@ Nothing in WSL is installed or changed. `.linux/` holds unpacked Ubuntu 24.04 pa
 
 ```
 wsl -d Ubuntu -e bash .linux/ns.sh bash packaging/build-deb.sh
-wsl -d Ubuntu -e bash packaging/test-deb.sh dist/mt-web_0.7.0-1_amd64.deb ../mt-web-release-key/release-key.pem
-wsl -d Ubuntu -e bash packaging/check-jammy.sh dist/mt-web_0.7.0-1_amd64.deb
+wsl -d Ubuntu -e bash packaging/test-deb.sh dist/mt-web_0.8.0-1_amd64.deb ../mt-web-release-key/release-key.pem
+wsl -d Ubuntu -e bash packaging/check-jammy.sh dist/mt-web_0.8.0-1_amd64.deb
 ```
 
 The first takes about two minutes and runs all Rust tests. `check-jammy.sh` downloads the Ubuntu 22.04.5 base image once (about 30 MB, checked against a fixed SHA-256) into `.cache/jammy/`.

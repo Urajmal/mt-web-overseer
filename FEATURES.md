@@ -91,6 +91,7 @@ Every feature of mt-overseer 0.4.0, and of its finished local branches, with its
 | Export and import of all routers with passwords, encrypted | done (0.7.0) | **Export and import**. Key made at the export, asked at the import |
 | OS Update: apt, new Ubuntu release, restart and shutdown of the server | done (0.7.0) | **OS Update**. Only with the Ubuntu package (helper mt-web-os.path) |
 | Small, medium and large cards, and a list of routers | done (0.7.0) | **Overview**, the buttons beside the search |
+| Cards that fill the window, Rename and Remove on every card, red number for routers that cannot be reached | done (0.8.0) | **Overview**, and the menu entry Overview |
 | About, and updates from GitHub | done (0.5.0) | **About and updates**. Installs only packages signed by the owner |
 | Let's Encrypt, uploaded certificate and HTTPS port, set in the page | done (0.4.0) | **Webpage certificate**. HTTP check on port 80 or DNS check via Cloudflare, renewed automatically |
 | Your own certificate on a router's HTTPS service (www-ssl), replacing the current one | done | Router page, **Replace HTTPS certificate**. RouterOS 7, encrypted connections only, proven by a fresh handshake, rolled back on failure, pin moved |

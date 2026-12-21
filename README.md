@@ -27,8 +27,8 @@ Each [release on GitHub](https://github.com/Urajmal/mt-web-overseer/releases/lat
 
 | File | What it is |
 |---|---|
-| `mt-web_0.7.0-1_amd64.deb` | The Ubuntu package (amd64) |
-| `mt-web_0.7.0-1_amd64.deb.sig` | Its signature. Updates from the page install only signed packages |
+| `mt-web_0.8.0-1_amd64.deb` | The Ubuntu package (amd64) |
+| `mt-web_0.8.0-1_amd64.deb.sig` | Its signature. Updates from the page install only signed packages |
 | `SHA256SUMS` | Checksums of all files: `sha256sum -c --ignore-missing SHA256SUMS` checks the ones you downloaded |
 | `MikroTik-Web-Overseer-Manual.pdf` | All manuals below in one PDF |
 | `MikroTik-Web-Overseer.nfo` | One page: what it does, install, first steps |
@@ -40,10 +40,10 @@ What changed in each version: [CHANGELOG.md](CHANGELOG.md).
 
 ### With the package (easiest)
 
-`dist/` holds the package `mt-web_0.7.0-1_amd64.deb` and seven manuals. Copy the package to the server and run:
+`dist/` holds the package `mt-web_0.8.0-1_amd64.deb` and seven manuals. Copy the package to the server and run:
 
 ```
-sudo apt install ./mt-web_0.7.0-1_amd64.deb
+sudo apt install ./mt-web_0.8.0-1_amd64.deb
 sudo -u mt-web mt-web set-login
 sudo systemctl restart mt-web
 ```
@@ -208,7 +208,7 @@ The first connection shows the fingerprint of the router's certificate. Compare 
 
 On the page **Updates and backups**:
 
-- **RSC** is a readable export, **BACKUP** a full copy for the same router. Both are saved in the router's Files. From RouterOS 7.13 on they are also copied to `backups/` on the server, one folder per client, and their size is checked. Older versions keep them on the router, except for a small RSC.
+- **RSC** is a readable export, **BACKUP** a full copy for the same router. Both are saved in the router's Files. From RouterOS 7.13 on they are also copied to `backups/` on the server, one folder per client, and their size is checked. Older versions keep them on the router, except for a small RSC. The files are named after the router and the date as ddmmyy (UTC), for example `hAP-FW-Trcko-211226.backup`; a second one on the same day gets `-2`, `-3`.
 - **Check** asks the router for a newer RouterOS and RouterBOARD firmware. The server does the same once a day. If a router cannot check itself, the server reads the version from `upgrade.mikrotik.com`. Nothing but the name of a version file is sent there.
 - **Install** and **Firmware** first save BACKUP and RSC, then update and restart the router. If a backup fails, nothing is updated, and there is no way around that. From version 6 to 7 is never done here.
 - **Update selected** updates several routers, one after another: the test router first, the WireGuard hub last. The next one starts as soon as the one before answers on the new version. The first failure stops the rest, and so does 10 minutes without an answer.
@@ -228,6 +228,8 @@ Backups hold passwords and keys. They are never deleted by this program, so look
 - **Clearing a firewall field**, such as a port, takes several steps on the router. The rule is switched off for that moment, and the old rule is put back if a step fails.
 - **Files** are checked against the size the router reports. RouterOS 6 can only hand over small files.
 - **Log size:** at the top of the Log page, "Lines kept in this page's log" offers 1,000 (the default), 2,000, 3,000, 5,000 or 10,000. A smaller number asks first, then deletes the oldest lines at once. The search looks only at the kept lines. After an update from a version that kept 5,000 lines, the log is cut to 1,000 at the first start unless you choose more. This is not the router setting "Lines kept in memory" under Basic settings.
+- **Routers that cannot be reached:** a red number next to **Overview** in the menu counts them, on every page. Point at it to read why. Pages that show several routers no longer put a red bar for each of them.
+- **Cards:** the clients stand next to each other when the window has room. Each card has **Connect**, then **Device settings**, **Copy address**, **Rename** (the router's name, System > Identity) and **Remove** (from this page only; nothing changes on the router). The connection label and the update state are on the router's own page and on Updates and backups.
 - **Users and routers:** each webpage user sees only the routers ticked for them, except the main login and users with **Webpage settings**. See [docs/USERS-AND-UPDATES.md](docs/USERS-AND-UPDATES.md).
 - **OS Update** and **updates from the page** need the Ubuntu package, which installs their small root helpers (`mt-web-os.path`, `mt-web-update.path`). With install.sh or on Windows the page says they are not available.
 - **Ubuntu versions:** the package is tested on 22.04 and 24.04. It needs libssl3 or libssl3t64, so it also fits newer releases such as 26.10, which were not tested.

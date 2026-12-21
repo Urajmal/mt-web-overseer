@@ -1372,6 +1372,21 @@ fn backups_are_copied_byte_for_byte() {
 }
 
 #[test]
+fn backups_are_found_by_name_with_short_names() {
+    for (proto, s) in every_kind().into_iter().filter(|(_, s)| !s.v6) {
+        s.faults.lock().unwrap().push("name-ids");
+        let web = quick_web(&format!("backup-names-{proto}"), &[("a", &s)]);
+        let day = mt_web::backup::short_date(&mt_web::log::utc_now());
+        for (kind, want) in [("backup", format!("-{day}.backup")), ("rsc", format!("-{day}.rsc")), ("rsc", format!("-{day}-2.rsc"))] {
+            let (status, v) = back_up(&web, kind);
+            assert_eq!((status, &v["copied"]), (200, &json!(true)), "{proto}: {v}");
+            let name = v["entry"]["name"].as_str().unwrap();
+            assert!(name.ends_with(&want) && !name.contains('Z'), "{proto}: {name} should end with {want}");
+        }
+    }
+}
+
+#[test]
 fn backups_of_older_versions_stay_on_the_router() {
     let old7 = Sim::open(false, false, Proto::Http);
     old7.menus.lock().unwrap().get_mut("system/resource").unwrap()["version"] = "7.12.1 (stable)".into();

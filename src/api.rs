@@ -1319,12 +1319,24 @@ fn move_row(c: &Client, t: &Value, id: &str, b: &Value) -> Res<Value> {
     Ok(Value::Null)
 }
 
+/// A file by its row id, as the Files page sends it. Newer RouterOS versions give files ids that are not `*` and hex,
+/// so any short id is looked up; it is only compared with the router's list.
 pub(crate) fn download(c: &Client, id: &str) -> Res<Vec<u8>> {
-    if !is_id(id) {
+    if id.is_empty() || id.len() > 200 || id.chars().any(char::is_control) {
         return fail(400, "input", "Bad row id");
     }
+    download_where(c, |f| f[".id"] == id)
+}
+
+/// A file by its full name, such as `flash/Office-211226-0128.backup`. Used for backups, which know the name.
+pub(crate) fn download_named(c: &Client, name: &str) -> Res<Vec<u8>> {
+    download_where(c, |f| f["name"] == name)
+}
+
+fn download_where(c: &Client, pick: impl Fn(&Value) -> bool) -> Res<Vec<u8>> {
     let files = router(c.get("file?.proplist=.id,name,type,size"))?;
-    let Some(f) = list(&files).find(|f| f[".id"] == id) else { return fail(404, "router", "This file no longer exists on the router") };
+    let Some(f) = list(&files).find(|f| pick(f)) else { return fail(404, "router", "This file no longer exists on the router") };
+    let id = text(f, ".id");
     if ["directory", "disk"].contains(&text(f, "type")) {
         return fail(400, "input", "Folders cannot be downloaded");
     }
@@ -1342,7 +1354,7 @@ pub(crate) fn download(c: &Client, id: &str) -> Res<Vec<u8>> {
             Ok(None) => return fail(502, "router", format!("The file did not arrive whole (expected {size} bytes), so it was not saved")),
             Err(Error::Router { status, message }) if out.is_empty() && (status == 404 || message.contains("no such command")) => {
                 // Before RouterOS 7.13 only small files can be read, as a property.
-                let small = if size < 60 * 1024 { router(c.file_contents(id, size))? } else { None };
+                let small = if size < 60 * 1024 && is_id(id) { router(c.file_contents(id, size))? } else { None };
                 return small.map_or_else(|| fail(400, "unsupported", "This RouterOS version can only hand over small files, so nothing was saved. \
                     Copy this file with WinBox"), Ok);
             }
