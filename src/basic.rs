@@ -1,15 +1,17 @@
 //! Basic settings: a few settings that are the same on every router. The router side comes from mt-overseer.
-use crate::api::{fail, list, router, text, written, Fail, Res};
+use crate::api::{describe, fail, list, router, text, written, Fail, Res};
 use crate::client::{Client, Error};
-use crate::secure::service;
+use crate::secure::{self, service};
 use crate::store::{Device, Proto};
 use serde_json::{json, Value};
 use std::net::ToSocketAddrs;
 use std::time::Duration;
 
-/// Everything that Push all does, in this order. Services come last, because turning one off may cut connections.
-pub const ALL: [&str; 7] = ["ntp", "cloud", "logging", "script", "user", "romon", "services"];
-/// Services that can be turned off here. WinBox is left out on purpose.
+/// Everything that Push all does, in this order.
+pub const ALL: [&str; 4] = ["ntp", "logging", "script", "user"];
+/// What has the buttons Enable and Disable, each run alone and at once.
+pub const SWITCHES: [&str; 4] = ["service", "cloud", "romon", "syncookies"];
+/// Services that can be turned on and off here. WinBox is left out on purpose.
 pub const SERVICES: [&str; 7] = ["api", "api-ssl", "www", "telnet", "ftp", "ssh", "www-ssl"];
 
 pub const SCRIPT_NAME: &str = "si_ipv4_update";
@@ -21,11 +23,13 @@ pub const SCRIPT: &str = "/ip firewall address-list remove [/ip firewall address
 /import file-name=si_ipv4.rsc
 /delay 10s;
 /file remove si_ipv4.rsc";
+/// The longest script that is taken from the page.
+const SCRIPT_MAX: usize = 30_000;
 const POLICY: &str = "ftp,read,write,policy,test";
 
 pub fn default_form() -> Value {
-    json!({"ntp": ["ntp1.arnes.si", "ntp2.arnes.si"], "cloud": true, "interval": "5m",
-        "services": ["api", "api-ssl", "www", "telnet", "ftp"], "lines": 1000, "user": ""})
+    json!({"ntp": ["ntp1.arnes.si", "ntp2.arnes.si"], "interval": "5m",
+        "lines": 1000, "user": "", "script": ""})
 }
 
 pub fn title(what: &str) -> &'static str {
@@ -34,11 +38,12 @@ pub fn title(what: &str) -> &'static str {
         "drift" => "NTP drift",
         "cloud" => "Cloud",
         "cloud-name" => "Cloud DNS name",
-        "services" => "IP services",
+        "service" => "IP services",
         "logging" => "Logging",
         "script" => "SI address list",
         "user" => "User",
         "romon" => "RoMON",
+        "syncookies" => "TCP SynCookies",
         _ => "",
     }
 }
@@ -50,14 +55,7 @@ pub fn clean_form(b: &Value) -> Res<Value> {
     if ntp.len() > 4 || ntp.iter().any(|s| s.len() > 253 || !s.bytes().all(|c| c.is_ascii_alphanumeric() || b".-:".contains(&c))) {
         return fail(400, "input", "NTP servers must be names or IP addresses");
     }
-    let interval = text(b, "interval").trim();
-    if interval.len() > 20 || !interval.bytes().all(|c| c.is_ascii_alphanumeric() || c == b':') {
-        return fail(400, "input", "The Cloud interval must look like 5m or 1h");
-    }
-    let services = words("services");
-    if services.iter().any(|s| !SERVICES.contains(&s.as_str())) {
-        return fail(400, "input", "Unknown service");
-    }
+    let interval = clean_interval(b)?;
     let Some(lines) = b["lines"].as_u64().filter(|n| (1..=65535).contains(n)) else {
         return fail(400, "input", "Memory lines must be between 1 and 65535");
     };
@@ -65,15 +63,28 @@ pub fn clean_form(b: &Value) -> Res<Value> {
     if user.len() > 64 || user.chars().any(char::is_control) {
         return fail(400, "input", "The username is too long or has unusual characters");
     }
-    Ok(json!({"ntp": ntp, "cloud": b["cloud"] == true, "interval": interval, "services": services, "lines": lines, "user": user}))
+    let script = text(b, "script").replace("\r\n", "\n");
+    if script.len() > SCRIPT_MAX || script.chars().any(|c| c.is_control() && !"\n\t".contains(c)) {
+        return fail(400, "input", "The script is too long or has unusual characters");
+    }
+    // Kept empty while it is the original one, so that a later version can improve it.
+    let script = if script.trim().is_empty() || script.trim() == SCRIPT { "" } else { &script };
+    Ok(json!({"ntp": ntp, "interval": interval, "lines": lines, "user": user, "script": script}))
+}
+
+/// The update interval of Cloud, or an empty text.
+pub fn clean_interval(b: &Value) -> Res<String> {
+    let interval = text(b, "interval").trim();
+    if interval.len() > 20 || !interval.bytes().all(|c| c.is_ascii_alphanumeric() || c == b':') {
+        return fail(400, "input", "The Cloud interval must look like 5m or 1h");
+    }
+    Ok(interval.into())
 }
 
 /// Why a setting cannot be pushed with this form, before any router is asked.
 pub fn problem(what: &str, form: &Value, password: &str) -> Option<&'static str> {
     match what {
         "ntp" if list(&form["ntp"]).next().is_none() => Some("Enter at least one NTP server"),
-        "cloud" if form["cloud"] == true && text(form, "interval").is_empty() => Some("Enter a Cloud update interval, such as 5m"),
-        "services" if list(&form["services"]).next().is_none() => Some("No service is ticked"),
         "user" if text(form, "user").is_empty() || password.is_empty() => Some("Enter a username and a password"),
         w if title(w).is_empty() => Some("Unknown setting"),
         _ => None,
@@ -98,15 +109,14 @@ pub fn push(c: &Client, d: &Device, what: &str, form: &Value, password: &str) ->
             std::thread::sleep(Duration::from_secs(2));
             Ok(format!("Drift reset. State now: {}", text(&router(c.get("system/ntp/client"))?, "status")))
         }
-        "cloud" => cloud(c, form["cloud"] == true, text(form, "interval")),
         "cloud-name" => {
             let v = router(c.get("ip/cloud"))?;
             Ok(if text(&v, "dns-name").is_empty() { "No DNS name. Is DDNS on?".into() } else { text(&v, "dns-name").into() })
         }
-        "services" => services(c, d.proto, &list(&form["services"]).filter_map(Value::as_str).collect::<Vec<_>>()),
         "logging" => logging(c, form["lines"].as_u64().unwrap_or(1000)),
         "script" => {
-            let script = upsert(c, "system/script", SCRIPT_NAME, json!({"source": SCRIPT, "policy": POLICY}))?;
+            let source = Some(text(form, "script")).filter(|s| !s.is_empty()).unwrap_or(SCRIPT);
+            let script = upsert(c, "system/script", SCRIPT_NAME, json!({"source": source, "policy": POLICY}))?;
             let job = upsert(c, "system/scheduler", SCRIPT_NAME, json!({"start-time": "03:00:00", "interval": "7d",
                 "on-event": format!("/system script run {SCRIPT_NAME}"), "policy": POLICY, "disabled": "false"}))?;
             Ok(format!("Script {SCRIPT_NAME} {script}, weekly job at 03:00 {job}"))
@@ -119,7 +129,21 @@ pub fn push(c: &Client, d: &Device, what: &str, form: &Value, password: &str) ->
             let done = upsert(c, "user", name, json!({"group": "full", "password": password}))?;
             Ok(format!("User {name} {done}, group full"))
         }
-        "romon" => written(set("tool/romon/set", json!({"enabled": "yes"}))).map(|_| "RoMON is on".into()),
+        _ => fail(400, "input", "Unknown setting"),
+    }
+}
+
+/// Turns one thing on or off and says what was done. `name` is only for services, `interval` only for Cloud.
+pub fn switch(c: &Client, d: &Device, what: &str, on: bool, name: &str, interval: &str) -> Res<String> {
+    let word = if on { "yes" } else { "no" };
+    let state = if on { "on" } else { "off" };
+    let set = |path: &str, body: Value| written(c.call("POST", path, Some(&body), false));
+    match what {
+        "service" => service_switch(c, d, name, on),
+        "cloud" if on => cloud_on(c, interval),
+        "cloud" => cloud_off(c, d),
+        "romon" => set("tool/romon/set", json!({"enabled": word})).map(|_| format!("RoMON is {state}")),
+        "syncookies" => set("ip/settings/set", json!({"tcp-syncookies": word})).map(|_| format!("TCP SynCookies are {state}")),
         _ => fail(400, "input", "Unknown setting"),
     }
 }
@@ -159,33 +183,52 @@ fn ntp(c: &Client, servers: &[&str]) -> Res<String> {
     }
 }
 
-fn cloud(c: &Client, on: bool, interval: &str) -> Res<String> {
+/// Turns DDNS on with an update interval and the clock from the cloud, and updates at once.
+fn cloud_on(c: &Client, interval: &str) -> Res<String> {
     let set = |body: Value| c.call("POST", "ip/cloud/set", Some(&body), false);
-    if !on {
-        return match set(json!({"ddns-enabled": "no"})) {
-            // 7.17 replaced `no` with `auto`.
-            Err(Error::Router { .. }) => {
-                written(set(json!({"ddns-enabled": "auto"}))).map(|_| "DDNS is set to auto: off, except while Back To Home is used".into())
-            }
-            r => written(r).map(|_| "DDNS is off".into()),
-        };
-    }
-    let mut note = String::new();
-    if let Err(e) = set(json!({"ddns-enabled": "yes", "ddns-update-interval": interval})) {
+    let mut note = format!(", every {interval}");
+    if let Err(e) = set(json!({"ddns-enabled": "yes", "ddns-update-interval": interval, "update-time": "yes"})) {
         let Error::Router { message, .. } = e else { return written(Err(e)) };
-        written(set(json!({"ddns-enabled": "yes"})))?;
+        written(set(json!({"ddns-enabled": "yes", "update-time": "yes"})))?;
         // The interval exists from 6.44 on.
         note = format!(". The interval {interval} was not accepted: {message}");
     }
-    let _ = c.call("POST", "ip/cloud/force-update", Some(&json!({})), false);
+    written(c.call("POST", "ip/cloud/force-update", Some(&json!({})), false)).map_err(|(status, mut e)| {
+        e["error"] = format!("DDNS is on{note}, but Force Update failed: {}", text(&e, "error")).into();
+        (status, e)
+    })?;
     for _ in 0..8 {
         let v = router(c.get("ip/cloud"))?;
         if !text(&v, "dns-name").is_empty() {
-            return Ok(format!("DDNS is on: {}{note}", text(&v, "dns-name")));
+            return Ok(format!("DDNS is on: {}{note}. Update time is on", text(&v, "dns-name")));
         }
         std::thread::sleep(Duration::from_secs(2));
     }
-    Ok(format!("DDNS is on. The router has no DNS name yet{note}"))
+    Ok(format!("DDNS is on{note}. Update time is on. The router has no DNS name yet"))
+}
+
+/// Turns DDNS off and removes the update interval.
+fn cloud_off(c: &Client, d: &Device) -> Res<String> {
+    if d.host.trim_end_matches('.').to_lowercase().ends_with(".mynetname.net") {
+        return fail(400, "input", "Cloud stays on, because this page reaches the router by its Cloud address");
+    }
+    let set = |body: Value| c.call("POST", "ip/cloud/set", Some(&body), false);
+    // `no` until 7.16, `auto` from 7.17 on: off, except while Back To Home is used.
+    let state = match if c.is_v6() { set(json!({"ddns-enabled": "no"})) } else { set(json!({"ddns-enabled": "auto"})) } {
+        Err(Error::Router { .. }) if !c.is_v6() => written(set(json!({"ddns-enabled": "no"}))).map(|_| "off")?,
+        r => written(r).map(|_| if c.is_v6() { "off" } else { "set to auto: off, except while Back To Home is used" })?,
+    };
+    if let Err(e) = set(json!({"ddns-update-interval": "none"})) {
+        let Error::Router { .. } = e else { return written(Err(e)) };
+        // Versions before 6.44 have no interval, so there is nothing to remove.
+        let now = router(c.get("ip/cloud"))?;
+        if !["", "none"].contains(&text(&now, "ddns-update-interval")) {
+            let (status, mut e) = describe(e);
+            e["error"] = format!("DDNS is {state}, but the update interval could not be removed: {}", text(&e, "error")).into();
+            return Err((status, e));
+        }
+    }
+    Ok(format!("DDNS is {state}. The update interval is removed"))
 }
 
 /// The service that this page itself uses on the router.
@@ -198,37 +241,34 @@ pub fn in_use(p: Proto) -> &'static str {
     }
 }
 
-fn services(c: &Client, proto: Proto, names: &[&str]) -> Res<String> {
-    let now = router(c.get("ip/service"))?;
-    let (mut off, mut failed, mut notes) = (Vec::new(), Vec::new(), String::new());
-    for (i, n) in names.iter().enumerate() {
-        if *n == in_use(proto) {
-            notes += &format!(". {n} stays on, because this page uses it");
-            continue;
-        }
-        let Some(s) = service(&now, n) else {
-            notes += &format!(". {n} does not exist on this router");
-            continue;
-        };
-        if s["disabled"] == "true" {
-            off.push(*n);
-            continue;
-        }
-        match written(c.call("PATCH", &format!("ip/service/{}", text(s, ".id")), Some(&json!({"disabled": "true"})), false)) {
-            Ok(_) => off.push(*n),
-            Err((status, mut e)) if lost(&(status, e.clone())) => {
-                e["error"] = format!("{}. Off before that: {}. Unknown or not tried: {}", text(&e, "error"), some(&off), names[i..].join(", ")).into();
-                return Err((status, e));
-            }
-            Err((_, e)) => failed.push(format!("{n} ({})", text(&e, "error"))),
-        }
+/// Turns one service on or off.
+fn service_switch(c: &Client, d: &Device, name: &str, on: bool) -> Res<String> {
+    if !on && name == in_use(d.proto) {
+        return fail(400, "input", format!("{name} stays on, because this page uses it on this router"));
     }
-    let done = format!("Off: {}{notes}", some(&off));
-    if failed.is_empty() { Ok(done) } else { fail(502, "router", format!("{done}. Not turned off: {}", failed.join(", "))) }
-}
-
-fn some(names: &[&str]) -> String {
-    if names.is_empty() { "none".into() } else { names.join(", ") }
+    let now = router(c.get("ip/service"))?;
+    let Some(s) = service(&now, name) else { return fail(502, "unsupported", format!("{name} does not exist on this router")) };
+    let already = (s["disabled"] != "true") == on;
+    let mut new = json!({"disabled": (!on).to_string()});
+    let mut notes = String::new();
+    // Without a certificate the encrypted services are on, but nothing can connect.
+    let bare = on && name.ends_with("-ssl") && ["", "none"].contains(&text(s, "certificate"));
+    if bare {
+        new["certificate"] = secure::server_cert(c, &d.host)?["name"].clone();
+        notes += &format!(", with the certificate {}", text(&new, "certificate"));
+    }
+    if !already || bare {
+        written(c.call("PATCH", &format!("ip/service/{}", text(s, ".id")), Some(&new), false))?;
+    }
+    if !on {
+        return Ok(format!("{name} {} off", if already { "was already" } else { "is" }));
+    }
+    let port = Some(text(s, "port")).filter(|p| !p.is_empty()).map(|p| format!(" on port {p}")).unwrap_or_default();
+    notes += &match secure::limit(s) {
+        Some(a) => format!(". Only from {a}"),
+        None => ". It accepts every address: limit it in the firewall or under IP > Services".to_string(),
+    };
+    Ok(format!("{name} {} on{port}{notes}", if already { "was already" } else { "is" }))
 }
 
 /// The memory log keeps `lines` lines and gets the four usual topics.

@@ -40,13 +40,14 @@ Every feature of mt-overseer 0.4.0, and of its finished local branches, with its
 | Feature | State | Where, or why not |
 |---|---|---|
 | NTP client, Reset drift | done | Basic settings. Reset drift needs version 7 |
-| Cloud on or off, interval, DNS name | done | Basic settings |
-| Turn off IP services, never the one in use | done | Basic settings |
+| Cloud on or off, interval, Update time, DNS name | done (Enable and Disable since 0.10.0) | Basic settings. Enable also runs Force Update, Disable removes the interval |
+| Turn IP services on and off, never the one in use off | done (on since 0.10.0) | Basic settings, Enable and Disable for each service. The encrypted ones get a certificate |
+| TCP SynCookies on and off | done (0.10.0) | Basic settings |
 | Logging | done | Basic settings |
-| SI address-list script with weekly job | done | Basic settings |
+| SI address-list script with weekly job, editable | done (editable since 0.10.0) | Basic settings |
 | User with group full, own login skipped | done | Basic settings |
-| RoMON | done | Basic settings |
-| Push, Push all, several ticked devices, services last | done | Basic settings, after a confirmation that lists the routers |
+| RoMON on and off | done | Basic settings |
+| Push, Push all, several ticked devices | done | Basic settings, after a confirmation that lists the routers. Enable and Disable run without one |
 | Form is remembered, its password separately | done | The password is encrypted |
 | Show the typed password of the preset user | not done | Small, and left out so that it cannot be read over a shoulder |
 | Feedback box, Clear | done differently | A result table below the form. It is gone after leaving the page, the log keeps everything |
@@ -74,7 +75,7 @@ Every feature of mt-overseer 0.4.0, and of its finished local branches, with its
 | Feature | State | Where, or why not |
 |---|---|---|
 | Log of actions and errors, search | done | Log. 1,000 lines like mt-overseer, or 2,000, 3,000, 5,000 or 10,000 chosen on the Log page |
-| Open the log file, Copy all | not applicable | The file is on the server, `log.jsonl`. Text in the table can be copied |
+| Open the log file, Copy all | done differently (0.10.0) | **Log**, the download button saves the last 1000 lines as a text file |
 | Update of the program itself, check at start | not applicable | `install.sh` updates it. Nothing is loaded from the internet by itself |
 | Version circle | not applicable | Belongs to that |
 | Settings window: About, data locations | done differently | README.md and the settings file `/etc/mt-web.conf` |
@@ -99,6 +100,10 @@ Every feature of mt-overseer 0.4.0, and of its finished local branches, with its
 | Warnings before changes on routers reached through WireGuard | done (0.9.0) | Every confirmation. By the connection label |
 | Delete files on a router, remove saved backups from the server | done (0.9.0) | **Files**, and **Updates and backups** |
 | Firewall address lists | done (0.9.0) | **Firewall**, tab **Address lists** |
+| NAT rules, only shown | done (0.10.0) | **Firewall**, tab **NAT** |
+| DHCP client and routes, only shown | done (0.10.0) | **DHCP, DNS & Routes** |
+| Resources of every router | done (0.10.0) | **Resources** |
+| Scripts and scheduled jobs in one section | done (0.10.0) | **Scripts & Scheduler** |
 | About, and updates from GitHub | done (0.5.0) | **About and updates**. Installs only packages signed by the owner |
 | Let's Encrypt, uploaded certificate and HTTPS port, set in the page | done (0.4.0) | **Webpage certificate**. HTTP check on port 80 or DNS check via Cloudflare, renewed automatically |
 | Your own certificate on a router's HTTPS service (www-ssl), replacing the current one | done | Router page, **Replace HTTPS certificate**. RouterOS 7, encrypted connections only, proven by a fresh handshake, rolled back on failure, pin moved |

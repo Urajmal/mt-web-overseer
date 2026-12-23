@@ -462,6 +462,10 @@ impl App {
                 // Without all routers: what this user did, and what concerns the routers of this user.
                 let names: Vec<String> = self.store().data.devices.iter().filter(|d| who.may(&d.id)).map(|d| d.name.clone()).collect();
                 let keep = |e: &Value| who.routers.is_none() || e["user"] == who.user.as_str() || names.iter().any(|n| e["device"] == n.as_str());
+                // For the download: the newest lines, without the search.
+                if let Some(n) = req.param("last") {
+                    return ok(self.log.last(n.parse().unwrap_or(1000).min(1000), &keep));
+                }
                 ok(self.log.find(req.param("q").unwrap_or(""), req.param("problems") == Some("1"), &keep))
             }
             ("PUT", ["settings"]) => {
@@ -504,7 +508,7 @@ impl App {
                 let store = self.store();
                 ok(json!({"form": store.data.basic, "password": !store.data.basic_password.is_empty(), "script": basic::SCRIPT}))
             }
-            ("POST", ["basic"]) => ok(self.push_basic(&body)?),
+            ("POST", ["basic"]) => ok(if body.get("switch").is_some() { self.switch_basic(&body)? } else { self.push_basic(&body, who.admin)? }),
             ("GET", ["passphrase"]) => ok(self.show_passphrase(req.param("device").unwrap_or(""), req.param("id").unwrap_or(""))?),
             ("POST", ["passphrase"]) => ok(self.set_passphrase(&body)?),
             ("GET", ["download"]) => {
@@ -1097,7 +1101,34 @@ impl App {
     }
 
     /// Pushes Basic settings to one router, in a fixed order. A refusal does not stop the rest, a lost connection does.
-    fn push_basic(&self, b: &Value) -> Res<Value> {
+    /// One Enable or Disable button of Basic settings. Nothing of the form is needed or saved, except the Cloud interval.
+    fn switch_basic(&self, b: &Value) -> Res<Value> {
+        let (what, name) = (text(b, "switch"), text(b, "service"));
+        let Some(on) = b["on"].as_bool() else { return fail(400, "input", "Say whether to enable or disable") };
+        if !basic::SWITCHES.contains(&what) || (what == "service" && !basic::SERVICES.contains(&name)) {
+            return fail(400, "input", "Unknown setting");
+        }
+        let interval = basic::clean_interval(b)?;
+        if what == "cloud" && on && interval.is_empty() {
+            return fail(400, "input", "Enter a Cloud update interval, such as 5m");
+        }
+        let (device, c) = self.device(text(b, "device"))?;
+        let _hold = self.hold(&device.id, "A change of Basic settings")?;
+        if what == "cloud" && on && self.store().data.basic["interval"] != interval.as_str() {
+            self.update(|data| data.basic["interval"] = interval.as_str().into())?;
+        }
+        let result = basic::switch(&c, &device, what, on, name, &interval);
+        self.log_basic(&device, what, &result);
+        Ok(json!({"results": [basic_line(what, result)]}))
+    }
+
+    fn log_basic(&self, device: &Device, what: &str, result: &Res<String>) {
+        self.log.add(json!({"action": format!("Basic settings: {}", basic::title(what)), "client": self.client_name(&device.client), "device": device.name,
+            "host": device.host, "notes": result.as_ref().map(|t| json!([t])).unwrap_or_default(),
+            "result": match result { Ok(_) => json!("ok"), Err((_, e)) => e["error"].clone() }}));
+    }
+
+    fn push_basic(&self, b: &Value, admin: bool) -> Res<Value> {
         let form = basic::clean_form(&b["form"])?;
         let (device, c) = self.device(text(b, "device"))?;
         let _hold = self.hold(&device.id, "A push of Basic settings")?;
@@ -1112,21 +1143,21 @@ impl App {
             return fail(400, "input", p);
         }
         // The form is remembered for the next time.
-        let changed = { let s = self.store(); s.data.basic != form || s.data.basic_password != password };
+        // The script is saved only for users with the webpage settings: somebody else's Push all would run it on all their routers.
+        let mut kept = form.clone();
+        if !admin {
+            kept["script"] = self.store().data.basic["script"].as_str().unwrap_or("").into();
+        }
+        let changed = { let s = self.store(); s.data.basic != kept || s.data.basic_password != password };
         if changed {
-            self.update(|data| (data.basic, data.basic_password) = (form.clone(), password.clone()))?;
+            self.update(|data| (data.basic, data.basic_password) = (kept, password.clone()))?;
         }
         let mut results = Vec::new();
         for (i, w) in what.iter().enumerate() {
             let result = basic::push(&c, &device, w, &form, &password).map_err(|e| without(e, &password));
-            self.log.add(json!({"action": format!("Basic settings: {}", basic::title(w)), "client": self.client_name(&device.client), "device": device.name,
-                "host": device.host, "notes": result.as_ref().map(|t| json!([t])).unwrap_or_default(),
-                "result": match &result { Ok(_) => json!("ok"), Err((_, e)) => e["error"].clone() }}));
+            self.log_basic(&device, w, &result);
             let stop = result.as_ref().is_err_and(basic::lost);
-            results.push(match result {
-                Ok(t) => json!({"title": basic::title(w), "text": t}),
-                Err((_, mut e)) => { e["title"] = basic::title(w).into(); e }
-            });
+            results.push(basic_line(w, result));
             let left: Vec<&str> = what[i + 1..].iter().map(|w| basic::title(w)).collect();
             if stop {
                 if !left.is_empty() {
@@ -1206,6 +1237,17 @@ impl App {
             "old": clean(old, if op == "edit" || op == "disable" { Some(new) } else { None }), "new": clean(new, None),
             "result": match result { Ok(_) => json!("ok"), Err((_, e)) => e["error"].clone() },
         }));
+    }
+}
+
+/// One line of the results on the page Basic settings.
+fn basic_line(what: &str, result: Res<String>) -> Value {
+    match result {
+        Ok(t) => json!({"title": basic::title(what), "text": t}),
+        Err((_, mut e)) => {
+            e["title"] = basic::title(what).into();
+            e
+        }
     }
 }
 

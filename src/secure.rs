@@ -25,7 +25,7 @@ fn limit_key(s: &Value) -> &'static str {
     if s.get("available-from").is_some() { "available-from" } else { "address" }
 }
 
-fn limit(s: &Value) -> Option<&str> {
+pub fn limit(s: &Value) -> Option<&str> {
     Some(text(s, limit_key(s))).filter(|a| !a.is_empty() && *a != "0.0.0.0/0")
 }
 
@@ -75,13 +75,18 @@ fn ensure(c: &Client, name: &str, common_name: &str, usage: &str, ca: Option<&st
     fail(502, "router", "The router is still signing the certificate. Nothing else was changed. Wait a minute and press the button again")
 }
 
+/// The certificate for the encrypted services, made and signed when it is missing.
+/// RouterOS signs a server certificate only with a certificate authority.
+pub fn server_cert(c: &Client, host: &str) -> Res<Value> {
+    ensure(c, CA, CA, "key-cert-sign,crl-sign", None)?;
+    ensure(c, CERT, host, "digital-signature,key-encipherment,tls-server", Some(CA))
+}
+
 /// Does everything on the router except connecting the new way. `api` picks API-SSL instead of HTTPS.
 pub fn enable(c: &Client, api: bool, host: &str) -> Res<Secure> {
     let (target, plain, port) = if api { ("api-ssl", "api", 8729) } else { ("www-ssl", "www", 443) };
     let mut notes = Vec::new();
-    // RouterOS signs a server certificate only with a certificate authority.
-    ensure(c, CA, CA, "key-cert-sign,crl-sign", None)?;
-    let own = ensure(c, CERT, host, "digital-signature,key-encipherment,tls-server", Some(CA))?;
+    let own = server_cert(c, host)?;
 
     let services = router(c.get("ip/service"))?;
     let Some(s) = service(&services, target) else {

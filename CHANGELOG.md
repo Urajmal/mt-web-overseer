@@ -3,6 +3,20 @@
 All published and unpublished versions of MikroTik Web Overseer (`mt-web`), newest first.
 Made from `packaging/debian/changelog` by `packaging/changelog-md.sh`. Do not edit by hand.
 
+## 0.10.0 (2026-12-23)
+
+- Ubuntu 26.04 and 26.10: the package is tested there, and install.sh accepts both and builds with Ubuntu's own Rust and OpenSSL 4 on 26.10.
+- Basic settings: IP services, Cloud, RoMON and the new TCP SynCookies have the buttons Enable and Disable. They run at once on the ticked routers, without a question.
+- api-ssl and www-ssl get a certificate when they are enabled without one. The service that this page uses on a router cannot be disabled.
+- Cloud: Enable sets DDNS, the update interval and Update time, then runs Force Update and shows its error. Disable sets DDNS to auto (off) and removes the interval. It is refused on routers that this page reaches by their Cloud address.
+- SI address list: the script can be edited. Original brings the old one back.
+- Push all is for NTP client, Logging, User and SI address list only.
+- New section Resources: load, memory, disk, CPU, version and more of every router.
+- New section DHCP, DNS & Routes in place of DHCP and DNS, with the new tabs DHCP client and Routes.
+- New section Scripts & Scheduler in place of the two.
+- Firewall: new tab NAT.
+- Log: a button downloads the last 1000 lines as a text file.
+
 ## 0.9.1 (2026-12-23)
 
 - Basic settings: smaller cards, three next to each other on a wide window, with closer lines and the text size of the DNS page.

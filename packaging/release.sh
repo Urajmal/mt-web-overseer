@@ -25,7 +25,7 @@ notes="$entry
 
 ---
 
-**Install on Ubuntu Server 22.04 or 24.04 (amd64):** download \`mt-web_$version-1_amd64.deb\` and \`SHA256SUMS\`, then
+**Install on Ubuntu Server 22.04, 24.04, 26.04 or 26.10 (amd64):** download \`mt-web_$version-1_amd64.deb\` and \`SHA256SUMS\`, then
 
 \`\`\`
 sha256sum -c --ignore-missing SHA256SUMS

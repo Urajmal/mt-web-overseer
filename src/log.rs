@@ -132,6 +132,16 @@ impl Log {
         json!({"lines": found, "count": count, "keep": s.keep, "stored": s.lines.min(s.keep), "sizes": SIZES})
     }
 
+    /// The newest `max` lines, oldest first, for the download.
+    pub fn last(&self, max: usize, keep: &dyn Fn(&Value) -> bool) -> Value {
+        let s = self.state.lock().unwrap();
+        let text = std::fs::read_to_string(&self.file).unwrap_or_default();
+        let lines = kept(&text, s.keep).into_iter().rev().filter_map(|l| serde_json::from_str::<Value>(l).ok());
+        let mut found: Vec<Value> = lines.filter(|v| keep(v)).take(max).collect();
+        found.reverse();
+        json!({"lines": found})
+    }
+
     fn trim(&self, s: &mut State) -> Result<(), String> {
         let text = std::fs::read_to_string(&self.file).map_err(|e| e.to_string())?;
         let rest = kept(&text, s.keep);

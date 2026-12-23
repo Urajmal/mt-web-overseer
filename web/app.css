@@ -393,6 +393,15 @@ td.tools:has(button) { padding-right: 10px; }
   .where { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 }
 
+/* 0.10.0: one line per service with its two buttons, and three columns of cards with the script below them */
+.switches { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(230px, 100%), 1fr)); gap: 5px 18px; }
+.switches > div { display: flex; align-items: center; gap: 6px; }
+.switches span { flex: 1; font-weight: 550; }
+.column { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; align-content: start; }
+.column.all { grid-column: 1 / -1; }
+.column .part { grid-template-columns: minmax(0, 1fr); }
+.column textarea { min-height: 170px; }
+
 /* 0.9.1: the menu slides when it folds and unfolds. app.js sets "folding" only while it moves. */
 @media (min-width: 861px) {
   aside { overflow: hidden; }

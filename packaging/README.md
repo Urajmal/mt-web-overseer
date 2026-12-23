@@ -11,7 +11,7 @@
 | `mt-web.8` | The man page (`man mt-web`) |
 | `test-deb.sh` | Installs, updates, removes and purges the package with the real dpkg, in a throwaway view in memory |
 | `release.sh` | Signs the package with the release key and, with `--publish`, makes the release on GitHub |
-| `check-jammy.sh` | Installs the package on a throwaway Ubuntu 22.04 with 22.04's own apt, and runs the program there |
+| `check-ubuntu.sh` | Installs the package on a throwaway Ubuntu 22.04, 26.04 or 26.10 with its own apt, and runs the program there. With `--build` it builds the source there instead, as `install.sh` does |
 
 ## What the package does
 
@@ -41,11 +41,14 @@ Nothing in WSL is installed or changed. `.linux/` holds unpacked Ubuntu 24.04 pa
 
 ```
 wsl -d Ubuntu -e bash .linux/ns.sh bash packaging/build-deb.sh
-wsl -d Ubuntu -e bash packaging/test-deb.sh dist/mt-web_0.9.1-1_amd64.deb ../mt-web-release-key/release-key.pem
-wsl -d Ubuntu -e bash packaging/check-jammy.sh dist/mt-web_0.9.1-1_amd64.deb
+wsl -d Ubuntu -e bash packaging/test-deb.sh dist/mt-web_0.10.0-1_amd64.deb ../mt-web-release-key/release-key.pem
+wsl -d Ubuntu -e bash packaging/check-ubuntu.sh 22.04 dist/mt-web_0.10.0-1_amd64.deb
+wsl -d Ubuntu -e bash packaging/check-ubuntu.sh 26.04 dist/mt-web_0.10.0-1_amd64.deb
+wsl -d Ubuntu -e bash packaging/check-ubuntu.sh 26.10 dist/mt-web_0.10.0-1_amd64.deb
+wsl -d Ubuntu -e bash packaging/check-ubuntu.sh 26.10 --build
 ```
 
-The first takes about two minutes and runs all Rust tests. `check-jammy.sh` downloads the Ubuntu 22.04.5 base image once (about 30 MB, checked against a fixed SHA-256) into `.cache/jammy/`.
+The first takes about two minutes and runs all Rust tests. `check-ubuntu.sh` downloads the Ubuntu base image once (about 30 MB, checked against a fixed SHA-256) into `.cache/`. The checks can run at the same time.
 
 ## Publish a new version
 

@@ -2,6 +2,9 @@
  {"key":"overview","title":"Overview","icon":"home","tables":[
   {"key":"identity","path":"system/identity","title":"Router name","single":true,"hidden":true,"can":["edit"],
    "columns":["name"],"fields":[{"name":"name","label":"Router name","required":true}]}]},
+ {"key":"resources","title":"Resources","icon":"gauge","tables":[
+  {"key":"resource","path":"system/resource","title":"Resources","single":true,"can":[],
+   "columns":["board-name","version","uptime","cpu","cpu-count","cpu-frequency","architecture-name","factory-software","build-time","bad-blocks","write-sect-since-reboot","write-sect-total"],"fields":[]}]},
  {"key":"interfaces","title":"Interfaces","icon":"plug","tables":[
   {"key":"interface","path":"interface","title":"Interfaces","noun":"interface","live":true,"danger":true,"can":["edit","disable"],
    "columns":["name","type","running","mtu","mac-address","comment"],
@@ -43,7 +46,7 @@
     {"name":"vlan-ids","label":"VLAN IDs","required":true,"help":"One ID, a range or a comma list, for example 10,20-25"},
     {"name":"tagged","label":"Tagged ports","type":"list","from":["interface","name"]},
     {"name":"untagged","label":"Untagged ports","type":"list","from":["interface","name"]},{"name":"comment","label":"Comment"}]}]},
- {"key":"dhcp","title":"DHCP","icon":"share","tables":[
+ {"key":"dhcp","title":"DHCP, DNS & Routes","icon":"share","tables":[
   {"key":"pool","path":"ip/pool","title":"Pools","noun":"pool","can":["add","edit","remove"],
    "columns":["name","ranges","next-pool"],
    "fields":[{"name":"name","label":"Name","required":true},
@@ -62,12 +65,16 @@
    "actions":[{"key":"make-static","label":"Make static","command":"make-static","dynamic":true}],
    "columns":["address","mac-address","host-name","server","status","expires-after","comment"],
    "fields":[{"name":"address","label":"Address","required":true},{"name":"mac-address","label":"MAC address","required":true},
-    {"name":"server","label":"Server","from":["dhcp-server","name"]},{"name":"comment","label":"Comment"}]}]},
- {"key":"dns","title":"DNS","icon":"globe","tables":[
-  {"key":"dns","path":"ip/dns","title":"DNS settings","single":true,"can":["edit"],
+    {"name":"server","label":"Server","from":["dhcp-server","name"]},{"name":"comment","label":"Comment"}]},
+  {"key":"dhcp-client","path":"ip/dhcp-client","title":"DHCP client","none":"No DHCP clients","can":[],
+   "columns":["interface","status","address","gateway","dhcp-server","primary-dns","secondary-dns","use-peer-dns","add-default-route","expires-after","comment"],"fields":[]},
+  {"key":"dns","path":"ip/dns","title":"DNS","single":true,"can":["edit"],
    "columns":["servers","dynamic-servers","allow-remote-requests","cache-size","cache-used"],
    "fields":[{"name":"servers","label":"DNS servers","type":"list","help":"For example 1.1.1.1"},
-    {"name":"allow-remote-requests","label":"Answer requests from the network","type":"bool","help":"When on, block port 53 from the internet in the firewall"}]}]},
+    {"name":"allow-remote-requests","label":"Answer requests from the network","type":"bool","help":"When on, block port 53 from the internet in the firewall"}]},
+  {"key":"route","path":"ip/route","title":"Routes","none":"No routes","can":[],
+   "proplist":".id,dst-address,gateway,distance,active,routing-table,routing-mark,pref-src,comment,dynamic,disabled",
+   "columns":["dst-address","gateway","distance","active","routing-table","routing-mark","pref-src","comment"],"fields":[]}]},
  {"key":"firewall","title":"Firewall","icon":"shield","tables":[
   {"key":"filter","path":"ip/firewall/filter","title":"Filter rules","noun":"filter rule","danger":true,"ordered":true,"unset":true,"can":["add","edit","disable","remove","move"],
    "note":"Rules are checked from top to bottom. A new rule is added at the end.",
@@ -81,6 +88,9 @@
     {"name":"in-interface-list","label":"In interface list","suggest":["WAN","LAN","!LAN"]},{"name":"out-interface-list","label":"Out interface list","suggest":["WAN","LAN"]},
     {"name":"connection-state","label":"Connection state","suggest":["established,related,untracked","invalid","new"]},
     {"name":"log","label":"Log matches","type":"bool"},{"name":"comment","label":"Comment"}]},
+  {"key":"nat","path":"ip/firewall/nat","title":"NAT","none":"No NAT rules","can":[],"allColumns":true,
+   "proplist":".id,comment,chain,out-interface-list,out-interface,action,dynamic,disabled",
+   "columns":["comment","chain","out-interface-list","out-interface","action"],"fields":[]},
   {"key":"address-list","path":"ip/firewall/address-list","title":"Address lists","noun":"address list entry","none":"No address lists","can":["add","edit","disable","remove"],
    "proplist":".id,list,address,timeout,creation-time,dynamic,disabled,comment",
    "columns":["list","address","timeout","creation-time","comment"],
@@ -108,14 +118,13 @@
     {"name":"port","label":"Port","v7":true,"help":"Only for the tcp and http checks"},
     {"name":"interval","label":"Interval","help":"For example 10s or 1m"},{"name":"timeout","label":"Timeout"},
     {"name":"up-script","label":"Script when up","type":"code"},{"name":"down-script","label":"Script when down","type":"code"},{"name":"comment","label":"Comment"}]}]},
- {"key":"scripts","title":"Scripts","icon":"code","tables":[
+ {"key":"scripts","title":"Scripts & Scheduler","icon":"code","tables":[
   {"key":"script","path":"system/script","title":"Scripts","noun":"script","can":["add","edit","remove"],
    "actions":[{"key":"run","label":"Run","command":"run","warn":"The script runs on the router right away."}],
    "columns":["name","last-started","run-count","owner","comment"],
    "fields":[{"name":"name","label":"Name","required":true},{"name":"source","label":"Source","type":"code"},
-    {"name":"policy","label":"Policy","type":"list","suggest":["read","write","policy","test","ftp","reboot","password","sniff","sensitive","romon"]},{"name":"comment","label":"Comment"}]}]},
- {"key":"scheduler","title":"Scheduler","icon":"clock","tables":[
-  {"key":"scheduler","path":"system/scheduler","title":"Scheduled jobs","noun":"job","can":["add","edit","disable","remove"],
+    {"name":"policy","label":"Policy","type":"list","suggest":["read","write","policy","test","ftp","reboot","password","sniff","sensitive","romon"]},{"name":"comment","label":"Comment"}]},
+  {"key":"scheduler","path":"system/scheduler","title":"Scheduler","noun":"job","can":["add","edit","disable","remove"],
    "columns":["name","next-run","interval","run-count","start-time","comment"],
    "fields":[{"name":"name","label":"Name","required":true},{"name":"start-date","label":"Start date"},{"name":"start-time","label":"Start time","help":"For example 03:00:00, or startup"},
     {"name":"interval","label":"Interval","help":"For example 1d. Use 0s to run once"},

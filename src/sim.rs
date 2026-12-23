@@ -515,6 +515,7 @@ impl Sim {
                 // 7.17 replaced `no` with `auto`.
                 ("ip/cloud/set", "ddns-enabled") => ["yes", if self.v6 { "no" } else { "auto" }].contains(&v),
                 ("ip/cloud/set", "ddns-update-interval") => !v.ends_with('s'),
+                ("ip/settings/set", k) => k == "tcp-syncookies" && ["yes", "no"].contains(&v),
                 _ => true,
             };
             if !ok {
@@ -949,6 +950,15 @@ fn seed(branch: bool) -> (HashMap<String, Value>, HashMap<String, Vec<u8>>) {
         json!({"address": net("101"), "mac-address": "F4:0F:24:BB:01:01", "host-name": "laptop", "server": "lan", "status": "bound", "expires-after": "12m3s", "dynamic": "true"}),
         json!({"address": net("102"), "mac-address": "A0:20:A6:BB:01:02", "host-name": "printer", "server": "lan", "status": "bound", "expires-after": "28m41s", "dynamic": "true"}),
     ]);
+    put("ip/dhcp-client", vec![
+        json!({"interface": uplink, "status": "bound", "address": format!("100.64.{n}.7/24"), "gateway": format!("100.64.{n}.1"), "dhcp-server": format!("100.64.{n}.1"),
+            "primary-dns": format!("100.64.{n}.1"), "use-peer-dns": "true", "add-default-route": "yes", "expires-after": "41m12s", "comment": "Internet"}),
+    ]);
+    put("ip/route", vec![
+        json!({"dst-address": "0.0.0.0/0", "gateway": format!("100.64.{n}.1"), "distance": "1", "active": "true", "dynamic": "true", "routing-table": "main"}),
+        json!({"dst-address": net("0/24"), "gateway": "bridge", "distance": "0", "active": "true", "dynamic": "true", "routing-table": "main"}),
+        json!({"dst-address": "10.99.0.0/16", "gateway": net("2"), "distance": "1", "active": "true", "routing-table": "main", "comment": "Warehouse"}),
+    ]);
     put("ip/firewall/filter", vec![
         json!({"chain": "input", "action": "accept", "connection-state": "established,related,untracked", "comment": "Known connections", "log": "false", "bytes": "918273645", "packets": "1290341"}),
         json!({"chain": "input", "action": "drop", "connection-state": "invalid", "comment": "Broken packets", "log": "false", "bytes": "40233", "packets": "812"}),
@@ -1029,7 +1039,8 @@ fn seed(branch: bool) -> (HashMap<String, Value>, HashMap<String, Vec<u8>>) {
     let one = [
         ("system/identity", json!({"name": if branch {"Branch"} else {"Office"}})),
         ("system/resource", json!({"version": "7.26 (stable)", "board-name": if branch {"hAP ax lite LTE6"} else {"RB5009UG+S+"},
-            "architecture-name": if branch {"arm"} else {"arm64"}, "cpu-count": if branch {"2"} else {"4"},
+            "architecture-name": if branch {"arm"} else {"arm64"}, "build-time": "2026-12-02 09:14:11", "factory-software": "7.8", "platform": "MikroTik",
+            "cpu": if branch {"ARM"} else {"ARM64"}, "cpu-frequency": if branch {"800"} else {"1400"}, "bad-blocks": "0", "write-sect-since-reboot": "18230", "write-sect-total": "2381920", "cpu-count": if branch {"2"} else {"4"},
             "free-memory": if branch {"61865984"} else {"812646400"}, "total-memory": if branch {"268435456"} else {"1073741824"},
             "free-hdd-space": if branch {"9437184"} else {"972029952"}, "total-hdd-space": if branch {"134217728"} else {"1073741824"}})),
         ("system/routerboard", json!({"routerboard": "true", "model": if branch {"L41G-2axD&FG621-EA"} else {"RB5009UG+S+"}, "serial-number": "DEMO000000", "current-firmware": "7.26", "upgrade-firmware": "7.26"})),
@@ -1038,6 +1049,7 @@ fn seed(branch: bool) -> (HashMap<String, Value>, HashMap<String, Vec<u8>>) {
         ("ip/cloud", json!({"ddns-enabled": "auto", "update-time": "true"})),
         ("system/package/update", json!({"channel": "stable", "status": ""})),
         ("tool/romon", json!({"enabled": "false"})),
+        ("ip/settings", json!({"ip-forward": "true", "tcp-syncookies": "false"})),
         ("ip/dns", json!({"servers": if branch {"9.9.9.9"} else {"1.1.1.1,9.9.9.9"}, "dynamic-servers": format!("100.64.{n}.1"), "allow-remote-requests": "true", "cache-size": "2048", "cache-used": "131"})),
     ];
     m.extend(one.into_iter().map(|(k, v)| (k.to_string(), v)));

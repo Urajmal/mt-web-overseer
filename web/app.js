@@ -19,6 +19,7 @@ const ICONS = {
   eye: 'M2 12s3.500-7 10-7 10 7 10 7-3.500 7-10 7S2 12 2 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z',
   code: 'M8 7l-5 5 5 5M16 7l5 5-5 5M14 4l-4 16',
   clock: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3.500 2',
+  gauge: 'M4 18a9 9 0 1 1 16 0M12 14l4-5M12 15a1 1 0 1 0 0-2 1 1 0 0 0 0 2z',
   folder: 'M3 6h6l2 2.500h10V19H3z',
   plus: 'M12 5v14M5 12h14', edit: 'M4 20h4L19 9l-4-4L4 16zM13 7l4 4', trash: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5',
   up: 'M12 19V5M6 11l6-6 6 6', down: 'M12 5v14M6 13l6 6 6-6', power: 'M12 3v8M6.500 6.500a8 8 0 1 0 11 0',
@@ -38,9 +39,14 @@ const NAMES = {
   'last-started': 'Last started', 'run-count': 'Runs', 'next-run': 'Next run', packets: 'Packets', bytes: 'Traffic',
   band: 'Band', width: 'Width', mode: 'Mode', authentication: 'Authentication', 'master-interface': 'Virtual, on', 'current-operator': 'Operator', 'access-technology': 'Technology',
   'primary-band': 'Band', 'session-uptime': 'Connected for', rssi: 'RSSI', rsrp: 'RSRP', rsrq: 'RSRQ', sinr: 'SINR', ri: 'RI', problem: 'Problem',
+  gateway: 'Gateway', 'dhcp-server': 'DHCP server', 'primary-dns': 'Primary DNS', 'secondary-dns': 'Secondary DNS', 'use-peer-dns': 'Use its DNS', 'add-default-route': 'Default route',
+  'dst-address': 'Destination', distance: 'Distance', active: 'Active', 'routing-table': 'Routing table', 'routing-mark': 'Routing mark', 'pref-src': 'Preferred source',
+  chain: 'Chain', action: 'Action', 'out-interface-list': 'Out interface list', 'out-interface': 'Out interface', interface: 'Interface', address: 'Address',
+  'board-name': 'Model', version: 'RouterOS', uptime: 'Uptime', cpu: 'CPU type', 'cpu-count': 'CPU cores', 'cpu-frequency': 'CPU frequency', 'architecture-name': 'Architecture',
+  'factory-software': 'Factory version', 'build-time': 'RouterOS built', 'bad-blocks': 'Bad blocks', 'write-sect-since-reboot': 'Sectors written since restart', 'write-sect-total': 'Sectors written in total',
   timeout: 'Expires in', 'current-tagged': 'Tagged now', 'current-untagged': 'Untagged now',
 };
-const NUMERIC = new Set(['packets', 'bytes', 'size', 'run-count', 'pvid', 'vlan-id', 'mtu']);
+const NUMERIC = new Set(['distance', 'packets', 'bytes', 'size', 'run-count', 'pvid', 'vlan-id', 'mtu']);
 const TIGHT = new Set(['mac-address', 'address', 'since', 'last-started', 'next-run', 'last-modified', 'creation-time', 'interval', 'name']);
 
 const state = { full: false, admin: false, size: localStorage.getItem('cards') || 'large', user: '', sections: [], clients: [], devices: [], tab: {}, filter: '', traffic: new Map(), polled: {}, v6: new Set(), picked: new Set(), client: '', place: '', type: '', same: '' };
@@ -105,6 +111,8 @@ const api = async (...args) => (await call(...args)).json();
 
 const deviceName = (id) => state.devices.find((d) => d.id === id)?.name ?? id;
 const clientName = (d) => state.clients.find((c) => c.id === d.client)?.name ?? '';
+/** Sections that are tabs of another one since 0.10.0, so that old links still work. */
+const MOVED = { dns: 'dhcp', scheduler: 'scripts' };
 const section = () => state.sections.find((x) => x.key === location.hash.slice(2).split('?')[0]) ?? state.sections[0];
 const chosen = () => {
   const id = new URLSearchParams(location.hash.split('?')[1]).get('device');
@@ -434,7 +442,7 @@ function tableView(t, results) {
   const owner = (id) => clientName(state.devices.find((d) => d.id === id) ?? {});
   const all = good.flatMap((r) => r.rows.map((row, i) => ({ device: r.device, row, rows: r.rows, i })));
   // Columns that are empty everywhere only take space.
-  const cols = t.columns.filter((c, i) => i < 2 || all.some((x) => x.row[c]));
+  const cols = t.columns.filter((c, i) => i < 2 || t.allColumns || all.some((x) => x.row[c]));
   const right = (c) => (NUMERIC.has(c) ? 'r num' : TIGHT.has(c) ? 'tight' : '');
   const lines = all.map(({ device, row, rows, i }) => {
     const live = t.live && liveCells(device, row.name);
@@ -474,7 +482,21 @@ function tableView(t, results) {
   ];
 }
 
+/** System > Resources of each router: load, memory and disk as bars, the rest as text. */
+function resourceView(t, results) {
+  const n = (v) => Number(v);
+  const part = (name, free, total) => /^\d+$/.test(free) && n(total) > 0 && meter(name, n(total) - n(free), n(total), `${bytes(String(n(total) - n(free)))} of ${bytes(total)}`);
+  const show = (c, v) => (c === 'cpu-frequency' && /^\d+$/.test(v) ? `${v} MHz` : c === 'bad-blocks' ? `${v.replace('%', '')} %` : c.startsWith('write-sect') && /^\d+$/.test(v) ? n(v).toLocaleString('en') : v);
+  return h('div', { class: 'cards' }, results.filter((r) => r.rows).map(({ device, rows: [row] }) =>
+    h('section', { class: 'card device' },
+      h('div', { class: 'top' }, h('h2', null, deviceName(device)), h('span', { class: 'muted' }, clientName(state.devices.find((d) => d.id === device) ?? {}))),
+      row['cpu-load'] && meter('CPU', n(row['cpu-load']), 100, `${row['cpu-load']} %`),
+      part('Memory', row['free-memory'], row['total-memory']), part('Disk', row['free-hdd-space'], row['total-hdd-space']),
+      h('dl', null, t.columns.filter((c) => row[c]).map((c) => [h('dt', null, label(t, c)), h('dd', null, show(c, row[c]))])))));
+}
+
 function singleView(t, results) {
+  if (t.key === 'resource') return resourceView(t, results);
   return h('div', { class: 'cards' }, results.filter((r) => r.rows).map(({ device, rows: [row] }) =>
     h('section', { class: 'card device' },
       h('div', { class: 'top' }, h('h2', null, deviceName(device))),
@@ -1311,49 +1333,62 @@ async function basicView(view, mine) {
   const picked = () => devices.filter((d) => chosen() === d.id || state.picked.has(d.id));
   const c = {
     ntp1: control({ label: 'Server 1' }, form.ntp[0] ?? ''), ntp2: control({ label: 'Server 2' }, form.ntp[1] ?? ''),
-    cloud: control({ label: 'DDNS on', type: 'bool' }, String(form.cloud)), interval: control({ label: 'Update interval', help: 'At least 1m' }, form.interval),
+    interval: control({ label: 'Update interval', help: 'Set by Enable, removed by Disable. At least 1m' }, form.interval || '5m'),
     lines: control({ label: 'Lines kept in memory', type: 'select', options: ['1000', '2000', '3000', '5000', '10000'] }, String(form.lines)),
     user: control({ label: 'Username' }, form.user), password: control({ label: 'Password', help: saved.password ? 'Empty uses the saved one' : 'Saved encrypted on this server' }, ''),
+    script: control({ label: 'Script', type: 'code' }, form.script || saved.script),
   };
   const secret = c.password.el.querySelector('input');
   secret.type = 'password';
   secret.autocomplete = 'new-password';
-  const ticks = BASIC_SERVICES.map((n) => [n, h('input', { type: 'checkbox', checked: form.services.includes(n) })]);
-  const off = () => ticks.filter(([, t]) => t.checked).map(([n]) => n);
-  const read = () => ({ ntp: [c.ntp1.read(), c.ntp2.read()].filter(Boolean), cloud: c.cloud.read() === 'true', interval: c.interval.read(), services: off(), lines: Number(c.lines.read()), user: c.user.read() });
+  const source = c.script.el.querySelector('textarea');
+  const edited = () => source.value.trim() !== saved.script.trim();
+  const read = () => ({ ntp: [c.ntp1.read(), c.ntp2.read()].filter(Boolean), interval: c.interval.read(), lines: Number(c.lines.read()), user: c.user.read(), script: source.value });
 
   // What each button does, in the words of the confirmation.
   const says = {
     ntp: () => `NTP client: on, with ${read().ntp.join(' and ')}`,
     drift: () => 'NTP client: reset the frequency drift',
-    cloud: () => (read().cloud ? `Cloud: DDNS on, every ${read().interval}` : 'Cloud: DDNS off'),
     logging: () => `Logging: keep ${read().lines} lines in memory, with critical, info, error and warning`,
-    script: () => 'SI address list: add or replace the script si_ipv4_update, and a job that runs it every 7 days at 03:00',
+    script: () => `SI address list: add or replace the script si_ipv4_update${edited() ? ' with your edited text' : ''}, and a job that runs it every 7 days at 03:00`,
     user: () => `User: add ${read().user} with all rights (group full), or reset the password and group of the existing one`,
-    romon: () => 'RoMON: on',
-    services: () => `IP services: turn off ${off().join(', ')}. The one this page uses on a router stays on`,
   };
   const warns = {
-    script: 'The script downloads the list from https://plitw.github.io/ros-country-ips/. It empties the old list first, so after a failed download the list stays empty.',
-    services: 'Other programs that use these services lose their connection.',
+    script: 'The original script downloads the list from https://plitw.github.io/ros-country-ips/. It empties the old list first, so after a failed download the list stays empty. The job runs your text on the router every week.',
     user: 'The account that this page logs in with is skipped.',
   };
-  const missing = { ntp: () => !read().ntp.length, cloud: () => read().cloud && !read().interval, services: () => !off().length, user: () => !read().user || !(secret.value || saved.password) };
+  const missing = { ntp: () => !read().ntp.length, script: () => !source.value.trim(), user: () => !read().user || !(secret.value || saved.password) };
 
   const results = h('tbody');
   const box = h('div', { class: 'card scroll', hidden: true }, h('table', null, h('thead', null, h('tr', null, ['Device', 'Setting', 'Result', ''].map((x) => h('th', null, x)))), results));
-  const run = (what) => {
-    const list = picked();
-    const body = (d) => ({ device: d.id, what, form: read(), password: secret.value });
-    const go = () => Promise.all(list.map(async (d) => {
+  // One after the other: a router takes only one change at a time.
+  let last = Promise.resolve();
+  const send = (list, body) => {
+    box.hidden = false;
+    const jobs = list.map((d) => {
       const wait = h('tr', null, h('td', { class: 'tight' }, badge(d.name, 'accent')), h('td', { colSpan: 3 }, 'Working…'));
-      box.hidden = false;
       results.prepend(wait);
-      const lines = await api('POST', 'basic', body(d)).then((v) => v.results).catch((e) => [{ title: '', ...e }]);
+      return [d, wait];
+    });
+    const before = last;
+    last = before.then(() => Promise.all(jobs.map(async ([d, wait]) => {
+      const lines = await api('POST', 'basic', { device: d.id, ...body }).then((v) => v.results).catch((e) => [{ title: '', ...e }]);
       wait.replaceWith(...lines.map((r) => h('tr', null, h('td', { class: 'tight' }, badge(d.name, 'accent')), h('td', { class: 'tight' }, r.title),
         h('td', { class: 'tight' }, r.error ? badge(r.kind === 'unsupported' ? 'not available' : r.kind === 'unknown' ? 'unknown' : 'failed', r.kind === 'unsupported' ? '' : 'bad', r.kind === 'unsupported' ? null : 'close') : badge('ok', 'good', 'check')),
         h('td', { class: 'wide' }, r.text ?? [r.error, r.hint].filter(Boolean).join('. ')))));
-    }));
+      return [d, lines];
+    })));
+    return last;
+  };
+  /** Enable or Disable: runs at once, without a question. The message says how it went, the table below has the details. */
+  const flip = (name, what, on, more) => send(picked(), { switch: what, on, ...more?.() }).then((done) => {
+    const bad = done.filter(([, lines]) => lines.some((r) => r.error));
+    if (!bad.length) toast(`${name} ${on ? 'enabled' : 'disabled'} on ${done.map(([d]) => d.name).join(', ')}`);
+    else toast(`${name}: ${bad.map(([d, lines]) => `${d.name}: ${lines.find((r) => r.error).error}`).join('. ')}`);
+  });
+  const run = (what) => {
+    const list = picked();
+    const go = () => send(list, { what, form: read(), password: secret.value });
     if (what[0] === 'cloud-name') return go();
     dialog(`Push to ${list.length} router${list.length === 1 ? '' : 's'}?`, (inner, foot, close) => {
       inner.append(h('p', null, h('strong', null, 'On these routers:')), h('ul', null, list.map((d) => h('li', null, h('strong', null, d.name), ` of ${clientName(d)}`))),
@@ -1367,18 +1402,26 @@ async function basicView(view, mine) {
     });
   };
   const buttons = [];
+  const pair = (name, what, more) => [['Enable', true], ['Disable', false]].map(([text, on]) => {
+    const b = button(text, null, () => flip(name, what, on, more), 'small');
+    b.setAttribute('aria-label', `${text} ${name}`);
+    buttons.push(b);
+    return b;
+  });
   const push = (text, what, cls = 'small') => {
     const b = button(text, null, () => {
       const bad = what.filter((w) => missing[w]?.());
       const rest = what.filter((w) => !bad.includes(w));
       // Push all leaves out what is not filled in, and says so.
-      if (bad.length) toast(`Not filled in: ${bad.map((w) => ({ ntp: 'NTP', cloud: 'Cloud', services: 'IP services', user: 'User' })[w]).join(', ')}`);
+      if (bad.length) toast(`Not filled in: ${bad.map((w) => ({ ntp: 'NTP', script: 'SI address list', user: 'User' })[w]).join(', ')}`);
       if (rest.length) run(rest);
     }, cls);
     buttons.push(b);
     return b;
   };
   const part = (title, where, kids, ...more) => h('section', { class: 'card part' }, h('div', { class: 'bar' }, h('h2', null, title), h('span', { class: 'muted where', title: where }, where), h('div', { class: 'grow' }), ...more), kids);
+  const reset = button('Original', null, () => { source.value = saved.script; source.dispatchEvent(new Event('input')); }, 'small');
+  reset.title = 'Puts the original script back into the box';
   const count = h('strong');
   const paint = () => { const n = picked().length; count.textContent = `${n} ticked`; for (const b of buttons) b.disabled = !n; };
   const boxes = devices.map((d) => h('label', { class: 'tick' }, h('input', { type: 'checkbox', checked: picked().includes(d), disabled: chosen() === d.id,
@@ -1386,17 +1429,23 @@ async function basicView(view, mine) {
   view.replaceChildren(
     part('Push to', 'Tick the routers to change', h('div', { class: 'ticks', id: 'push-to' }, boxes), count, tickAll('#push-to input')),
     h('div', { class: 'parts' },
-      part('NTP client', 'System > NTP Client', h('div', { class: 'fields' }, c.ntp1.el, c.ntp2.el), push('Reset drift', ['drift']), push('Push', ['ntp'])),
-      part('Cloud', 'IP > Cloud', h('div', { class: 'fields' }, c.cloud.el, c.interval.el), push('Read DNS name', ['cloud-name']), push('Push', ['cloud'])),
-      part('IP services', 'Ticked ones are turned off', [h('div', { class: 'ticks' }, ticks.map(([n, t]) => h('label', { class: 'tick' }, t, n))), h('p', { class: 'muted' }, 'The service this page uses on a router is never turned off.')], push('Push', ['services'])),
-      part('Logging', 'System > Logging', h('div', { class: 'fields' }, c.lines.el), push('Push', ['logging'])),
-      part('User', 'System > Users, group full', h('div', { class: 'fields' }, c.user.el, c.password.el), push('Push', ['user'])),
-      part('RoMON', 'Tools > RoMON', h('p', { class: 'muted' }, 'Turns RoMON on.'), push('Push', ['romon'])),
-      part('SI address list', 'System > Scripts and Scheduler', [h('p', { class: 'muted' }, 'Fills the firewall list si_ipv4 every 7 days at 03:00.'), h('details', null, h('summary', null, 'Show script'), h('pre', { class: 'mono' }, saved.script))], push('Push', ['script']))),
-    h('div', { class: 'bar' }, h('div', { class: 'grow' }), push('Push all', ['ntp', 'cloud', 'logging', 'script', 'user', 'romon', 'services'], 'primary')), box);
+      h('div', { class: 'column' },
+        part('NTP client', 'System > NTP Client', h('div', { class: 'fields' }, c.ntp1.el, c.ntp2.el), push('Reset drift', ['drift']), push('Push', ['ntp'])),
+        part('Logging', 'System > Logging', h('div', { class: 'fields' }, c.lines.el), push('Push', ['logging'])),
+        part('User', 'System > Users, group full', h('div', { class: 'fields' }, c.user.el, c.password.el), push('Push', ['user']))),
+      h('div', { class: 'column' },
+        part('IP services', 'IP > Services', [h('div', { class: 'switches' }, BASIC_SERVICES.map((n) => h('div', null, h('span', null, n), pair(n, 'service', () => ({ service: n }))))),
+          h('p', { class: 'muted' }, 'The service this page uses on a router is never turned off. api-ssl and www-ssl get a certificate if they have none.')])),
+      h('div', { class: 'column' },
+        part('Cloud', 'IP > Cloud', [h('div', { class: 'fields' }, c.interval.el), h('div', null, push('Read DNS name', ['cloud-name']))], pair('Cloud', 'cloud', () => ({ interval: c.interval.read() }))),
+        part('RoMON', 'Tools > RoMON', h('p', { class: 'muted' }, 'Reach routers through other routers with WinBox.'), pair('RoMON', 'romon')),
+        part('TCP SynCookies', 'IP > Settings', h('p', { class: 'muted' }, 'Protects the router itself against SYN floods.'), pair('TCP SynCookies', 'syncookies'))),
+      h('div', { class: 'column all' },
+        part('SI address list', 'System > Scripts and Scheduler', [h('p', { class: 'muted' }, 'Fills the firewall list si_ipv4 every 7 days at 03:00.'), c.script.el], reset, push('Push', ['script'])))),
+    h('div', { class: 'bar' }, h('span', { class: 'muted' }, 'Push all: NTP client, Logging, User and SI address list'), h('div', { class: 'grow' }), push('Push all', ['ntp', 'logging', 'script', 'user'], 'primary')), box);
   paint();
   if (!state.full) {
-    for (const x of view.querySelectorAll('input, select, button')) x.disabled = true;
+    for (const x of view.querySelectorAll('input, select, textarea, button')) x.disabled = true;
     view.prepend(banner('note', 'Your user has the group read, so nothing can be changed here.'));
   }
 }
@@ -1674,8 +1723,8 @@ async function usersView(view, mine) {
 
 const cleanKey = (k) => k.toUpperCase().replace(/[^A-Z0-9]/g, '');
 
-function download(text, name) {
-  const a = h('a', { href: URL.createObjectURL(new Blob([text], { type: 'application/json' })), download: name });
+function download(text, name, type = 'application/json') {
+  const a = h('a', { href: URL.createObjectURL(new Blob([text], { type })), download: name });
   document.body.append(a);
   a.click();
   a.remove();
@@ -1976,6 +2025,24 @@ function logSize(reload) {
   return { el: h('label', { class: 'pick', htmlFor: select.id }, "Lines kept in this page's log", select), show };
 }
 
+const localTime = (t) => { const d = new Date(t); const p = (n) => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`; };
+const logAction = (e) => (e.table ? `${e.table} ${ACTIONS[e.action] ?? e.action}` : e.action);
+
+/** The newest 1000 lines as a text file, oldest first, whatever is typed in the search. */
+async function saveLog() {
+  try {
+    const { lines } = await api('GET', 'log?last=1000');
+    // One entry is one line, whatever a router put into a name or a message.
+    const row = (cells) => cells.map((x) => String(x ?? '').replace(/[\s|]+/g, ' ').trim() || '-').join(' | ');
+    const text = [row(['Time', 'User', 'Client', 'Device', 'Action', 'Details', 'Result']), ...lines.map((e) => row([localTime(e.time), e.user, e.client, e.device, logAction(e), logDetails(e), e.result]))].join('\r\n');
+    const name = `mt-web-log-${localTime(Date.now()).replace(/[-:]/g, '').replace(' ', '-')}.txt`;
+    download(`${text}\r\n`, name, 'text/plain;charset=utf-8');
+    toast(`Downloaded ${name}, ${lines.length} ${lines.length === 1 ? 'line' : 'lines'}`);
+  } catch (e) {
+    toast(e.error ?? String(e));
+  }
+}
+
 function logView(view, mine) {
   const body = h('tbody');
   const count = h('span', { class: 'muted' });
@@ -1994,7 +2061,7 @@ function logView(view, mine) {
       count.textContent = v.count > v.lines.length ? `newest ${v.lines.length} of ${v.count}` : `${v.count} ${v.count === 1 ? 'entry' : 'entries'}`;
       body.replaceChildren(...v.lines.map((e) => h('tr', null, h('td', { class: 'tight' }, new Date(e.time).toLocaleString()),
         h('td', null, e.user ?? ''), h('td', null, e.client ?? ''), h('td', null, e.device ?? ''),
-        h('td', null, e.table ? `${e.table} ${ACTIONS[e.action] ?? e.action}` : e.action), h('td', null, logDetails(e)),
+        h('td', null, logAction(e)), h('td', null, logDetails(e)),
         h('td', null, e.result === 'ok' ? badge('ok', 'good', 'check') : h('span', { class: 'bad-text' }, e.result)))));
       if (!v.lines.length) body.append(h('tr', null, h('td', { class: 'empty', colSpan: 7 }, 'Nothing found')));
     } catch (e) {
@@ -2004,7 +2071,7 @@ function logView(view, mine) {
   let timer;
   search.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(load, 250); });
   only.addEventListener('change', load);
-  view.replaceChildren(h('div', { class: 'bar' }, search, h('label', { class: 'pick', htmlFor: only.id }, only, 'Only problems'), count, size.el), problem,
+  view.replaceChildren(h('div', { class: 'bar' }, search, h('label', { class: 'pick', htmlFor: only.id }, only, 'Only problems'), count, size.el, iconButton('Download the last 1000 lines as a text file', 'get', (e) => busy(e.currentTarget, saveLog))), problem,
     h('div', { class: 'card scroll' }, h('table', { class: 'log' }, h('thead', null, h('tr', null, ['Time', 'User', 'Client', 'Device', 'Action', 'Details', 'Result'].map((x) => h('th', null, x)))), body)));
   return load();
 }
@@ -2251,6 +2318,11 @@ function fillDevices() {
 
 async function render() {
   if (!$('login').hidden) return;
+  const old = location.hash.slice(2).split('?')[0];
+  if (MOVED[old]) {
+    state.tab[MOVED[old]] = old;
+    return location.replace(link(MOVED[old], chosen()));
+  }
   const mine = ++visit;
   $('tip').hidden = true;
   const sec = section();

@@ -116,7 +116,9 @@ return names();
 
 //# ^e-read 1-add
 await router('Test router', 'Test client', 'Hall');
-await api('POST', 'users/add', { user: 'viewer', password: 'viewer-Only-2026', group: 'read' });
+// Since 0.7.0 a user sees only the routers ticked for them.
+const info = await (await fetch('/api/info', { headers: { 'X-MT-Web': '1' } })).json();
+await api('POST', 'users/add', { user: 'viewer', password: 'viewer-Only-2026', group: 'read', routers: info.devices.map((d) => d.id) });
 await api('POST', 'logout');
 return 'RELOAD';
 

@@ -12,6 +12,9 @@ const row = (text) => until(`row ${text}`, () => all('tbody tr').find((r) => r.t
 const check = (ok, what) => { if (!ok) throw new Error(what); };
 // Every visible text in the cards has the size of the DNS cards. Headings, badges and code are apart.
 const sameText = () => { const odd = all('#view .part :is(p, small, label, dt, dd, input, select, .btn, .choice strong, .where, .banner)').filter((x) => x.checkVisibility() && !x.closest('.mono, .badge, table') && getComputedStyle(x).fontSize !== '13.5px'); check(!odd.length, 'other text size: ' + odd.slice(0, 5).map((x) => `${x.textContent.slice(0, 30)} ${getComputedStyle(x).fontSize}`)); };
+// Basic settings: a card by its title, and an Enable or Disable button by its full name.
+const part = (title) => all('.part').find((p) => p.querySelector('h2').textContent === title);
+const flip = (label) => document.querySelector(`#view button[aria-label="${label}"]`).click();
 const closed = () => until('dialogs closed', () => !top());
 // How many routers the demo has now: the steps before add one.
 const routerCount = () => all('#device option').length - 1;
@@ -143,7 +146,7 @@ await click('Close', top);
 await closed();
 all('.pick-one').filter((x) => x.checked).forEach((x) => x.click());
 all('.device a.open')[2].click();
-await until('router page', () => all('.tile').length === 15 && document.querySelector('.device.online'));
+await until('router page', () => all('.tile').length === 14 && document.querySelector('.device.online'));
 check(document.getElementById('title').textContent === 'Overview' && document.getElementById('selected').textContent.includes('Workshop \u00b7 Example Garage') && document.title.startsWith('Workshop - ') && document.body.textContent.includes('encrypted only by the tunnel'), 'title and warning');
 
 //# 01d2-router-tile
@@ -252,7 +255,7 @@ const seen = await slide();
 check(seen.some((w) => w > 60 && w < wide - 10), 'the menu slides: ' + seen);
 check(!document.body.classList.contains('folding'), 'the animation has ended');
 check(aside.offsetWidth <= 56 && aside.offsetWidth < wide && all('#nav a svg').every((i) => i.getBoundingClientRect().width > 10), 'only icons: ' + aside.offsetWidth);
-check(!all('#nav .grow').some((x) => x.checkVisibility()) && document.querySelector('#nav a[data-key=dhcp]').title === 'DHCP', 'names as tooltips');
+check(!all('#nav .grow').some((x) => x.checkVisibility()) && document.querySelector('#nav a[data-key=dhcp]').title === 'DHCP, DNS & Routes', 'names as tooltips');
 await go('#/dhcp', 'lan-pool');
 check(aside.offsetWidth <= 56 && localStorage.getItem('menu') === 'folded', 'stays folded');
 
@@ -361,7 +364,10 @@ await click('Make static on Office', top);
 await closed();
 
 //# 10-dns
+check(all('[role=tab]').map((t) => t.textContent).join() === 'Pools,Servers,Networks,Leases,DHCP client,DNS,Routes', 'tabs: ' + all('[role=tab]').map((t) => t.textContent));
+check(!document.querySelector('#nav a[data-key=dns], #nav a[data-key=scheduler]'), 'no menu entries of their own any more');
 await go('#/dns', '1.1.1.1');
+check(location.hash === '#/dhcp' && document.querySelector('[role=tab][aria-selected=true]').textContent === 'DNS', 'an old link opens the tab: ' + location.hash);
 check(getComputedStyle(document.querySelector('#view .device dt')).fontSize === '13.5px', 'the text size that other pages follow');
 
 //# 11-dns-error
@@ -373,8 +379,27 @@ await click('Review change', top);
 await click('Apply on Office', top);
 await until('router error', () => top().textContent.includes('invalid value for argument servers'));
 
-//# 12-firewall
+//# 11b-dhcp-client
 all('dialog').reverse().forEach((d) => d.close());
+await click('DHCP client');
+await row('100.64.10.7/24');
+check(['DHCP server', 'Primary DNS', 'Default route'].every((x) => all('th').some((t) => t.textContent === x)), 'named columns');
+check(!all('tbody button').length, 'only shown');
+
+//# 11c-routes
+await click('Routes');
+await row('Warehouse');
+check(all('th').some((t) => t.textContent === 'Destination') && !all('tbody button').length, 'routes are only shown');
+
+//# 11d-resources
+await go('#/resources', 'RB5009UG+S+');
+await until('all routers', () => all('#view .device').length >= 3);
+const box = all('#view .device')[0];
+check(box.querySelectorAll('.meter').length === 3, 'CPU, memory and disk as bars');
+for (const x of ['RouterOS', 'Uptime', 'CPU cores', '1400 MHz', 'Architecture', '2,381,920', 'MiB']) check(box.textContent.includes(x), x);
+check(!btn('Edit'), 'nothing to change');
+
+//# 12-firewall
 await go('#/firewall', 'Guests stay out');
 
 //# 13-firewall-moved
@@ -387,7 +412,7 @@ await closed();
 await until('moved', () => all('tbody tr')[1].textContent.includes('Ping'));
 
 //# 13b-address-lists
-check(all('[role=tab]').map((t) => t.textContent).length === 2, 'two tabs');
+check(all('[role=tab]').map((t) => t.textContent).length === 3, 'three tabs');
 await click('Address lists');
 await row('203.0.113.200');
 await click('Add address list entry');
@@ -402,6 +427,11 @@ await click('Remove from Office', top);
 await closed();
 await until('gone', () => !document.querySelector('tbody').textContent.includes('192.0.2.77'));
 check(!btn('Remove', all('tbody tr').find((r) => r.textContent.includes('dynamic'))), 'dynamic entries stay');
+
+//# 13b2-nat
+await click('NAT');
+await row('Internet access');
+check(all('thead th').map((t) => t.textContent).filter(Boolean).join() === 'Comment,Chain,Out interface list,Out interface,Action', 'only these columns: ' + all('thead th').map((t) => t.textContent));
 
 //# 13c-filter-rules
 await click('Filter rules');
@@ -450,7 +480,9 @@ await click('Run on Office', top);
 await closed();
 
 //# 20-scheduler
-await go('#/scheduler', 'backup');
+check(all('[role=tab]').map((t) => t.textContent).join() === 'Scripts,Scheduler', 'two tabs');
+await click('Scheduler');
+await until('jobs', () => all('th').some((t) => t.textContent === 'Next run'));
 
 //# 21-files
 await go('#/files', 'daily.backup');
@@ -536,6 +568,8 @@ await go("#/basic", "SI address list");
 sameText();
 check(new Set(all(".parts .part").map((p) => p.offsetLeft)).size === 3, "three cards next to each other, like on DNS");
 check(all(".where").every((x) => x.scrollWidth <= x.clientWidth), "nothing is cut off");
+const wider = all(".part").flatMap((p) => all("button, textarea, input", p).filter((x) => x.getBoundingClientRect().right > p.getBoundingClientRect().right - 8));
+check(!wider.length, "outside of its card: " + wider.map((x) => x.textContent));
 
 //# 24a-basic
 const tick = (name) => { const l = all(".ticks .tick").find((x) => x.textContent.startsWith(name)); if (!l.querySelector("input").checked) l.querySelector("input").click(); };
@@ -549,6 +583,40 @@ check(all("dialog li").some((l) => l.textContent.includes("Workshop")) && all("d
 await click("Push to", top);
 await until("results", () => all("tbody tr").length === 2 && !document.querySelector("tbody").textContent.includes("Working"));
 check(all("tbody .good").length >= 1, "pushed");
+
+//# 24a-basic-switch
+check(!['Cloud', 'IP services', 'RoMON', 'TCP SynCookies'].some((t) => btn('Push', part(t))), 'no Push on cards with Enable and Disable');
+check(['NTP client', 'Logging', 'User', 'SI address list'].every((t) => btn('Push', part(t))), 'Push stays on these');
+check(all('.switches > div').length === 7 && all('.switches button').length === 14, 'two buttons for every service');
+// Three clicks at once wait for each other: a router takes one change at a time.
+flip('Enable api-ssl'); flip('Enable RoMON'); flip('Enable TCP SynCookies');
+check(!top(), 'no question');
+await until('done', () => all('tbody tr').length === 8 && !document.querySelector('tbody').textContent.includes('Working'));
+check(!document.querySelector('tbody').textContent.includes('is running on this router'), 'not busy');
+check(/api-ssl (is|was already) on/.test(document.querySelector('tbody').textContent) && document.querySelector('tbody').textContent.includes('TCP SynCookies are on'), 'results');
+
+//# 24a-basic-cloud
+set("Update interval", "5m");
+flip('Enable Cloud');
+await until('on', () => document.querySelector('tbody').textContent.includes('DDNS is on: demo0000.sn.mynetname.net, every 5m'));
+flip('Disable Cloud');
+await until('off', () => document.querySelector('tbody').textContent.includes('The update interval is removed'));
+
+//# 24a-basic-script
+const box = part('SI address list').querySelector('textarea');
+const original = box.value;
+check(original.includes('si_ipv4.rsc'), 'the script is shown');
+box.value = ':log info "mine"'; box.dispatchEvent(new Event('input'));
+await click('Push', () => part('SI address list'));
+await until('confirm', () => top()?.textContent.includes('with your edited text'));
+await click('Push to', top);
+await until('pushed', () => document.querySelector('tbody').textContent.includes('Script si_ipv4_update'));
+await go('#/log', 'Basic settings');
+await go('#/basic', 'SI address list');
+await until('page', () => part('SI address list'));
+check(part('SI address list').querySelector('textarea').value === ':log info "mine"', 'the edited script is remembered');
+await click('Original');
+check(part('SI address list').querySelector('textarea').value === original, 'the original is back in the box');
 
 //# 24a-backup
 all("dialog").forEach((d) => d.close());
@@ -715,7 +783,7 @@ check(added.textContent.includes('Read') && added.textContent.includes(`4 of ${r
 await go('#/about', 'What is new');
 const aboutText = document.getElementById('view').textContent;
 check(document.querySelector('#nav a[aria-current]').getBoundingClientRect().bottom <= innerHeight, 'the open entry is in view');
-for (const x of ['MikroTik Web Overseer', '0.9.1', 'Bad row id', 'Urajmal', 'The demo cannot be updated', 'new tab Address lists', 'MIT License', 'github.com/Urajmal/mt-web-overseer', '/usr/share/doc/mt-web/copyright', 'red number next to Overview']) check(aboutText.includes(x), x);
+for (const x of ['MikroTik Web Overseer', '0.10.0', 'the script can be edited', 'Urajmal', 'The demo cannot be updated', 'new tab Address lists', 'MIT License', 'github.com/Urajmal/mt-web-overseer', '/usr/share/doc/mt-web/copyright']) check(aboutText.includes(x), x);
 
 //# 26g-read-login
 await click('Log out');
@@ -744,7 +812,7 @@ check(!btn('Install') && !btn('Both') && !btn('Update selected') && !all('#saved
 
 //# 26k-read-basic
 await go('#/basic', 'nothing can be changed here');
-check(all('#view button, #view input').every((x) => x.disabled), 'all switched off');
+check(all('#view button, #view input, #view textarea').every((x) => x.disabled), 'all switched off');
 
 //# 26l-owner-again
 await click('Log out');
@@ -758,6 +826,19 @@ await click('Remove user', top);
 await closed();
 await until('gone', () => all('#users tbody tr').length === 1);
 await go('#/log', 'webpage user removed');
+
+//# 26l2-log-download
+let saved = null;
+const make = URL.createObjectURL;
+URL.createObjectURL = (b) => { saved = b; return make.call(URL, b); };
+await click('Download the last 1000 lines as a text file');
+await until('downloaded', () => document.getElementById('toasts').textContent.includes('Downloaded mt-web-log-'));
+URL.createObjectURL = make;
+const text = await saved.text();
+const lines = text.trimEnd().split('\r\n');
+check(saved.type.startsWith('text/plain') && lines[0].startsWith('Time | User | Client'), lines[0]);
+check(lines.length > 10 && lines.length <= 1001 && lines.every((l) => l.split(' | ').length === 7), 'one line per entry, seven values: ' + lines.length);
+check(lines.at(-1).includes('webpage user removed') || text.includes('webpage user removed'), 'the newest entries are there');
 
 //# 26m-small
 await go('#/overview', 'Branch');

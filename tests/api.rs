@@ -353,6 +353,8 @@ fn special(name: &str, a: &Sim) {
     assert!(web.rows("forward", "a").iter().all(|r| r["action"] == "dst-nat"));
     let nat = a.menus.lock().unwrap()["ip/firewall/nat"][0].clone();
     assert_eq!(web.change("forward", "remove", "a", &nat, json!({})).0, 400);
+    // The NAT tab shows all rules and changes none.
+    assert_eq!((web.rows("nat", "a").len(), web.change("nat", "remove", "a", &nat, json!({})).0), (2, 400));
     // Ids and fields are not passed on unchecked.
     assert_eq!(web.change("pool", "remove", "a", &json!({".id": "*1/../../system"}), json!({})).0, 400);
     let pool = web.rows("pool", "a")[0].clone();
@@ -613,6 +615,9 @@ fn strangers_cannot_push_entries_out_of_the_log() {
     assert_eq!(log.find("stranger 4999", false, &|_| true)["count"], 1, "the newest failed logins are still shown");
     // A log full of real entries keeps the newest ones and some failed logins.
     (0..3000).for_each(|n| log.add(json!({"action": format!("work {n}"), "result": "ok"})));
+    let last = log.last(1000, &|_| true)["lines"].as_array().unwrap().clone();
+    assert!(last.len() > 300 && last.len() <= 1000 && last[0]["time"].as_str() <= last[last.len() - 1]["time"].as_str(), "more than the page shows, oldest first");
+    assert_eq!(log.last(5, &|v| v["action"] != "login")["lines"].as_array().unwrap().len(), 5);
     let left = log.find("", false, &|_| true)["count"].as_u64().unwrap();
     assert!(left <= 1000 && log.find("work 2999", false, &|_| true)["count"] == 1 && log.find("Bakery", false, &|_| true)["count"] == 0, "{left}");
 }
@@ -1227,57 +1232,146 @@ fn routers_without_wifi_and_lte_values() {
 const FORM_PASSWORD: &str = "form-Secret-2211";
 
 fn push(web: &Web, what: &[&str], form: Value) -> (u16, Value) {
-    let mut all = json!({"ntp": ["192.0.2.1", "192.0.2.2"], "cloud": true, "interval": "5m", "lines": 2000, "user": "helper",
-        "services": ["api", "api-ssl", "www", "telnet", "ftp", "www-ssl"]});
+    let mut all = json!({"ntp": ["192.0.2.1", "192.0.2.2"], "interval": "5m", "lines": 2000, "user": "helper", "script": ""});
     all.as_object_mut().unwrap().extend(form.as_object().unwrap().clone());
     web.api("POST", "basic", json!({"device": "a", "what": what, "form": all, "password": FORM_PASSWORD}))
+}
+
+fn flip(web: &Web, what: &str, on: bool, more: Value) -> (u16, Value) {
+    let mut all = json!({"device": "a", "switch": what, "on": on, "interval": "5m"});
+    all.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+    let (status, v) = web.api("POST", "basic", all);
+    (status, if status == 200 { v["results"][0].clone() } else { v })
+}
+
+#[test]
+fn enable_and_disable_buttons_on_every_kind_of_router() {
+    for (name, s) in every_kind() {
+        let web = Web::start(&format!("switch-{name}"), &[("a", &s)]);
+        let own = mt_web::basic::in_use(s.proto);
+        let row = |n: &str| mt_web::secure::service(&s.menus.lock().unwrap()["ip/service"], n).unwrap().clone();
+        for n in mt_web::basic::SERVICES {
+            // Twice: the second time it is so already.
+            for again in [false, true] {
+                let on = flip(&web, "service", true, json!({"service": n})).1;
+                assert!(on["text"].as_str().is_some_and(|t| t.starts_with(n) && t.contains(" on")), "{name} {n} {again}: {on}");
+                assert_eq!(row(n)["disabled"], "false", "{name} {n}");
+            }
+            if n.ends_with("-ssl") && n != own {
+                assert_eq!(row(n)["certificate"], "mt-overseer-https", "{name}: {n} has a certificate to answer with");
+            }
+            let off = flip(&web, "service", false, json!({"service": n})).1;
+            assert_eq!(row(n)["disabled"], if n == own { "false" } else { "true" }, "{name} {n}: {off}");
+            assert_eq!(off["error"].as_str().is_some_and(|e| e.contains("stays on, because this page uses it")), n == own, "{name} {n}: {off}");
+        }
+        for (what, menu, key) in [("romon", "tool/romon", "enabled"), ("syncookies", "ip/settings", "tcp-syncookies")] {
+            for (on, word) in [(true, "yes"), (false, "no")] {
+                assert!(flip(&web, what, on, json!({})).1["text"].is_string(), "{name} {what}");
+                assert_eq!(s.menus.lock().unwrap()[menu][key], word, "{name} {what}");
+            }
+        }
+        let cloud = || s.menus.lock().unwrap()["ip/cloud"].clone();
+        let on = flip(&web, "cloud", true, json!({"interval": "10m"})).1;
+        assert!(on["text"].as_str().is_some_and(|t| t.contains("mynetname.net, every 10m")), "{name}: {on}");
+        let c = cloud();
+        assert_eq!((&c["ddns-enabled"], &c["ddns-update-interval"], &c["update-time"]), (&json!("yes"), &json!("10m"), &json!("yes")), "{name}");
+        let commands = s.commands.lock().unwrap().clone();
+        let at = |what: &str| commands.iter().position(|c| c == what).unwrap();
+        assert!(at("ip/cloud/set") < at("ip/cloud/force-update"), "the update needs DDNS to be on");
+        let off = flip(&web, "cloud", false, json!({})).1;
+        let c = cloud();
+        assert_eq!((&c["ddns-enabled"], &c["ddns-update-interval"], &c["update-time"]), (&json!(if s.v6 { "no" } else { "auto" }), &json!("none"), &json!("yes")), "{name}: {off}");
+        // Only the interval is remembered, and every click is in the log.
+        assert_eq!(web.api("GET", "basic", Value::Null).1["form"]["interval"], "10m");
+        let log = std::fs::read_to_string(web.dir.join("log.jsonl")).unwrap();
+        for t in ["IP services", "Cloud", "RoMON", "TCP SynCookies"] {
+            assert!(log.contains(&format!("Basic settings: {t}")), "{t}");
+        }
+        // Nothing is sent for a request that is not right.
+        let before = s.requests.load(Ordering::SeqCst);
+        for (what, more) in [("service", json!({"service": "winbox"})), ("service", json!({})), ("reboot", json!({})), ("cloud", json!({"interval": ""})), ("cloud", json!({"interval": "5 m"})), ("romon", json!({"on": "yes"}))] {
+            assert_eq!(flip(&web, what, true, more.clone()).0, 400, "{what} {more}");
+        }
+        assert_eq!(s.requests.load(Ordering::SeqCst), before);
+    }
+}
+
+#[test]
+fn api_ssl_works_after_enable() {
+    // The reported case: a router over HTTPS, api-ssl off, "Connection refused".
+    let s = Sim::open(false, false, Proto::Https);
+    let web = Web::start("enable-api-ssl", &[("a", &s)]);
+    assert!(flip(&web, "service", true, json!({"service": "api-ssl"})).1["text"].as_str().unwrap().contains("with the certificate mt-overseer-https"));
+    let row = mt_web::secure::service(&s.menus.lock().unwrap()["ip/service"], "api-ssl").unwrap().clone();
+    // A certificate that somebody chose is kept.
+    assert_eq!(flip(&web, "service", false, json!({"service": "api-ssl"})).0, 200);
+    let on = flip(&web, "service", true, json!({"service": "api-ssl"})).1;
+    assert!(!on["text"].as_str().unwrap().contains("with the certificate"), "{on} {row}");
+}
+
+#[test]
+fn cloud_errors_are_shown() {
+    let s = Sim::open(false, false, Proto::Api);
+    let web = Web::start("cloud-errors", &[("a", &s)]);
+    s.forbidden.lock().unwrap().push("ip/cloud/force-update".into());
+    let on = flip(&web, "cloud", true, json!({})).1;
+    assert!(on["error"].as_str().unwrap().contains("Force Update failed: not enough permissions"), "{on}");
+    // A router reached by its Cloud address would be lost.
+    let d = json!({"name": "Far", "host": "abc123.sn.mynetname.net", "port": 443, "proto": "http", "client": "First", "user": "x", "password": "y"});
+    let id = web.api("POST", "devices", d).1["id"].clone();
+    let off = web.api("POST", "basic", json!({"device": id, "switch": "cloud", "on": false})).1["results"][0].clone();
+    assert!(off["error"].as_str().unwrap().contains("by its Cloud address"), "{off}");
+}
+
+#[test]
+fn the_address_list_script_can_be_edited() {
+    let s = Sim::open(false, false, Proto::Api);
+    let web = Web::start("basic-script", &[("a", &s)]);
+    let source = || s.menus.lock().unwrap()["system/script"].as_array().unwrap().iter().find(|r| r["name"] == "si_ipv4_update").unwrap()["source"].clone();
+    let form = |web: &Web| web.api("GET", "basic", Value::Null).1["form"]["script"].clone();
+    push(&web, &["script"], json!({"script": mt_web::basic::SCRIPT}));
+    assert_eq!((source(), form(&web)), (json!(mt_web::basic::SCRIPT), json!("")), "the original is not saved as an edit");
+    push(&web, &["script"], json!({"script": ":log info \"mine\"\r\n:delay 1s"}));
+    assert_eq!((source(), form(&web)), (json!(":log info \"mine\"\n:delay 1s"), json!(":log info \"mine\"\n:delay 1s")));
+    let log = std::fs::read_to_string(web.dir.join("log.jsonl")).unwrap();
+    assert!(!log.contains("mine"), "script text is not logged");
+    assert_eq!(push(&web, &["script"], json!({"script": "a\u{7}b"})).0, 400);
+    push(&web, &["script"], json!({"script": ""}));
+    assert_eq!(source(), mt_web::basic::SCRIPT, "empty is the original again");
 }
 
 #[test]
 fn basic_settings_on_every_kind_of_router() {
     for (name, s) in every_kind() {
         let web = Web::start(&format!("basic-{name}"), &[("a", &s)]);
-        // More services are on than the one in use.
-        for r in s.menus.lock().unwrap().get_mut("ip/service").and_then(Value::as_array_mut).unwrap() {
-            if r["dynamic"] != "true" && !r["name"].as_str().unwrap().ends_with("ssl") {
-                r["disabled"] = "false".into();
-            }
-        }
         // Twice: the second time everything is there already.
         for round in 0..2 {
-            let (status, v) = push(&web, &["services", "ntp", "cloud", "logging", "script", "user", "romon"], json!({}));
+            let (status, v) = push(&web, &["user", "ntp", "logging", "script"], json!({}));
             let results = v["results"].as_array().unwrap();
-            assert_eq!((status, results.len()), (200, 7), "{name}: {v}");
+            assert_eq!((status, results.len()), (200, 4), "{name}: {v}");
             assert!(results.iter().all(|r| r["text"].is_string()), "{name}: {v}");
-            assert_eq!(results[6]["title"], "IP services", "services last");
-            assert!(results[6]["text"].as_str().unwrap().contains("stays on, because this page uses it"), "{v}");
-            assert_eq!(results[3]["text"].as_str().unwrap().contains("added"), round == 0, "{v}");
+            assert_eq!(results[2]["text"].as_str().unwrap().contains("added"), round == 0, "{v}");
         }
         let m = s.menus.lock().unwrap();
         let ntp = &m["system/ntp/client"];
         assert_eq!((&ntp["enabled"], &ntp[if s.v6 { "server-dns-names" } else { "servers" }]), (&json!("yes"), &json!("192.0.2.1,192.0.2.2")), "{name}");
-        assert_eq!(m["tool/romon"]["enabled"], "yes");
+        assert_eq!((&m["tool/romon"]["enabled"], m["ip/cloud"].get("dns-name")), (&json!("false"), None), "Push all leaves RoMON and Cloud alone");
         assert_eq!(m["system/logging/action"][0]["memory-lines"], "2000");
         let logs: Vec<_> = m["system/logging"].as_array().unwrap().iter().filter(|r| r["action"] == "memory" && r["disabled"] == "false").collect();
         assert_eq!(logs.len(), 4, "{logs:?}");
         let user: Vec<_> = m["user"].as_array().unwrap().iter().filter(|r| r["name"] == "helper").collect();
         assert_eq!((user.len(), &user[0]["password"], &user[0]["group"]), (1, &json!(FORM_PASSWORD), &json!("full")));
         assert!(m["system/script"].as_array().unwrap().iter().filter(|r| r["name"] == "si_ipv4_update").count() == 1);
-        for r in m["ip/service"].as_array().unwrap().iter().filter(|r| r["dynamic"] != "true") {
-            let on = r["name"] == mt_web::basic::in_use(s.proto) || r["name"] == "ssh" || r["name"] == "winbox";
-            assert_eq!(r["disabled"], if on { "false" } else { "true" }, "{name}: {r}");
-        }
         drop(m);
         // Single buttons that belong only to the page of one setting.
+        assert!(flip(&web, "cloud", true, json!({})).1["text"].is_string());
         assert!(push(&web, &["cloud-name"], json!({})).1["results"][0]["text"].as_str().unwrap().contains("mynetname.net"));
         let drift = push(&web, &["drift"], json!({})).1["results"][0].clone();
         assert_eq!(if s.v6 { &drift["kind"] } else { &drift["text"] }, if s.v6 { "unsupported" } else { "Drift reset. State now: synchronized" });
-        let off = push(&web, &["cloud"], json!({"cloud": false})).1["results"][0]["text"].clone();
-        assert!(off.as_str().unwrap().starts_with(if s.v6 { "DDNS is off" } else { "DDNS is set to auto" }), "{off}");
 
         // The form is remembered, its password only encrypted.
         let (_, v) = web.api("GET", "basic", Value::Null);
-        assert_eq!((&v["form"]["user"], &v["form"]["cloud"], &v["password"]), (&json!("helper"), &json!(false), &json!(true)));
+        assert_eq!((&v["form"]["user"], &v["form"]["lines"], &v["password"]), (&json!("helper"), &json!(2000), &json!(true)));
         let mut seen = v.to_string();
         for f in ["devices.json", "log.jsonl"] {
             seen += &std::fs::read_to_string(web.dir.join(f)).unwrap();
@@ -1295,23 +1389,23 @@ fn basic_settings_refused_and_lost() {
     web.log_in();
     // The account of this page is skipped, and a refusal does not stop the others.
     a.forbidden.lock().unwrap().push("system/logging".into());
-    let (_, v) = push(&web, &["logging", "user", "romon"], json!({"user": sim::USER}));
+    let (_, v) = push(&web, &["logging", "user", "ntp"], json!({"user": sim::USER}));
     let r = v["results"].as_array().unwrap();
-    assert!(r[0]["error"].as_str().unwrap().contains("not enough permissions"), "{v}");
-    assert!(r[1]["error"].as_str().unwrap().contains("Skipped"), "{v}");
-    assert_eq!(r[2]["text"], "RoMON is on");
+    assert!(r[1]["error"].as_str().unwrap().contains("not enough permissions"), "{v}");
+    assert!(r[2]["error"].as_str().unwrap().contains("Skipped"), "{v}");
+    assert_eq!(r[0]["text"], "NTP client is on: 192.0.2.1,192.0.2.2");
     assert_eq!(a.menus.lock().unwrap()["user"][0]["password"], sim::PASSWORD, "its password is not changed");
     // A lost connection stops, and names what was not pushed.
     a.forbidden.lock().unwrap().clear();
-    *a.late.lock().unwrap() = Some(("ip/cloud/set".into(), Duration::from_millis(1500)));
-    let (_, v) = push(&web, &["ntp", "cloud", "romon", "services"], json!({}));
+    *a.late.lock().unwrap() = Some(("system/logging/action/set".into(), Duration::from_millis(1500)));
+    let (_, v) = push(&web, &["ntp", "logging", "script", "user"], json!({}));
     let r = v["results"].as_array().unwrap();
     assert_eq!((r.len(), &r[0]["title"], &r[1]["kind"]), (3, &json!("NTP client"), &json!("unknown")), "{v}");
-    assert_eq!(r[2]["error"], "Not pushed, because the connection was lost: RoMON, IP services");
+    assert_eq!(r[2]["error"], "Not pushed, because the connection was lost: SI address list, User");
     // Nothing is sent for a form that is not complete.
     let before = a.requests.load(Ordering::SeqCst);
-    for (what, form) in [("ntp", json!({"ntp": []})), ("ntp", json!({"ntp": ["a b"]})), ("services", json!({"services": []})), ("services", json!({"services": ["winbox"]})),
-        ("logging", json!({"lines": 0})), ("user", json!({"user": ""})), ("cloud", json!({"interval": ""})), ("reboot", json!({}))] {
+    for (what, form) in [("ntp", json!({"ntp": []})), ("ntp", json!({"ntp": ["a b"]})), ("services", json!({})), ("romon", json!({})),
+        ("logging", json!({"lines": 0})), ("user", json!({"user": ""})), ("cloud", json!({})), ("reboot", json!({}))] {
         assert_eq!(push(&web, &[what], form.clone()).0, 400, "{what} {form}");
     }
     assert_eq!(a.requests.load(Ordering::SeqCst), before);

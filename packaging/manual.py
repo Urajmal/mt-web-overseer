@@ -196,7 +196,7 @@ def main(target):
 <div class="sub">One webpage for all your MikroTik routers<br>User manual, version {v}</div>
 <dl>
 <dt>Author</dt><dd>Urajmal (github.com/Urajmal)</dd>
-<dt>Program</dt><dd>mt-web {v}, Ubuntu Server 22.04 / 24.04, amd64</dd>
+<dt>Program</dt><dd>mt-web {v}, Ubuntu Server 22.04 / 24.04 / 26.04 / 26.10, amd64</dd>
 <dt>License</dt><dd>MIT License, (c) 2026 Urajmal</dd>
 <dt>Source</dt><dd><a href="https://github.com/Urajmal/mt-web-overseer">github.com/Urajmal/mt-web-overseer</a></dd>
 </dl>

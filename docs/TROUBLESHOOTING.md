@@ -11,7 +11,7 @@ journalctl -u mt-web -n 50 --no-pager
 
 ## While installing
 
-### "Unable to locate package mt-web_0.9.1-1_amd64.deb" or "Unsupported file ... given on commandline"
+### "Unable to locate package mt-web_0.10.0-1_amd64.deb" or "Unsupported file ... given on commandline"
 
 The `./` is missing, or you are in another folder.
 
@@ -19,7 +19,7 @@ The `./` is missing, or you are in another folder.
 ls *.deb
 ```
 
-Fix: go to the folder that holds the file (`cd ~`) and type `sudo apt install ./mt-web_0.9.1-1_amd64.deb` with `./` in front.
+Fix: go to the folder that holds the file (`cd ~`) and type `sudo apt install ./mt-web_0.10.0-1_amd64.deb` with `./` in front.
 
 ### "package architecture (amd64) does not match system (arm64)"
 
@@ -29,7 +29,9 @@ Fix: this package is only for amd64. Use `install.sh` from the source folder, wh
 ### "mt-web : Depends: libc6 (>= 2.34) but 2.31-... is to be installed", or a missing libssl3
 
 The server runs an older Ubuntu than 22.04. Check with `. /etc/os-release; echo $PRETTY_NAME`.
-Fix: update the server to Ubuntu 22.04 or 24.04 first.
+Fix: update the server to Ubuntu 22.04 or newer first.
+
+On Ubuntu 26.10, a missing `libssl3t64` means that apt could not download it. Fix: check the internet connection of the server, run `sudo apt update`, then the `apt install` line again.
 
 ### "Stopped: Routers are being updated right now"
 
@@ -113,6 +115,17 @@ sudo -u mt-web mt-web fingerprint
 | "Wrong username or password" and you forgot it | Set a new login with the same command. Everybody has to log in again |
 | "Too many wrong passwords. Try again in ... minutes" | Five wrong passwords within 15 minutes lock that address for 15 minutes. Wait, or log in from another computer |
 | You are logged out after a while | `MT_WEB_IDLE_MINUTES` and `MT_WEB_MAX_HOURS` in `/etc/mt-web.conf`. README.md, "Settings" |
+
+## A router does not connect
+
+| You see | Fix |
+|---|---|
+| "Cannot connect to ...:8729: Connection refused" | The service `api-ssl` is off on the router, or uses another port. If the router is reached over HTTPS now, open **Basic settings**, tick the router and press **Enable** at `api-ssl`. Otherwise turn it on in WinBox under IP > Services; it needs a certificate |
+| "Connection refused" on another port | The same for `www-ssl` (443), `www` (80) or `api` (8728) |
+| "The router did not answer in time" or "timed out" | A firewall drops the connection, or the address is wrong |
+| "This router has no REST API" | RouterOS 6 and 7.0: choose API-SSL or API in **Device settings** |
+
+RouterOS 7.1 and newer: HTTPS is recommended. API-SSL can do the same, but is not needed.
 
 ## After switching from install.sh
 

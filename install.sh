@@ -1,5 +1,5 @@
 #!/bin/bash
-# Installs or updates MikroTik Web Overseer on Ubuntu Server 22.04 or 24.04.
+# Installs or updates MikroTik Web Overseer on Ubuntu Server 22.04, 24.04, 26.04 or 26.10.
 #
 #   sudo ./install.sh              install, or update and keep all data
 #   ./install.sh --dry-run         only show what would be done, change nothing
@@ -12,6 +12,9 @@ SETTINGS=/etc/mt-web.conf
 UNIT=/etc/systemd/system/mt-web.service
 DATA=/var/lib/mt-web
 PACKAGES=(rustc-1.85 cargo-1.85 gcc libc6-dev libssl-dev pkg-config)
+# From 26.04 on, Ubuntu's normal Rust is new enough, and rustc-1.85 does not exist there.
+NEW_PACKAGES=(rustc cargo gcc libc6-dev libssl-dev pkg-config)
+rust=-1.85
 
 dry=no
 mode=install
@@ -64,7 +67,8 @@ done
 release=$(. /etc/os-release && echo "${ID:-} ${VERSION_ID:-}")
 case $release in
   "ubuntu 22.04" | "ubuntu 24.04") echo "   $release" ;;
-  *) stop "This is made for Ubuntu 22.04 and 24.04, and this is: $release" ;;
+  "ubuntu 26.04" | "ubuntu 26.10") echo "   $release"; PACKAGES=("${NEW_PACKAGES[@]}"); rust= ;;
+  *) stop "This is made for Ubuntu 22.04, 24.04, 26.04 and 26.10, and this is: $release" ;;
 esac
 command -v systemctl > /dev/null || stop "systemd is missing"
 
@@ -100,9 +104,9 @@ else
 fi
 
 say "Building as $builder. The first time takes several minutes"
-# The versioned names are used, because the plain cargo of Ubuntu is too old.
-run sudo -u "$builder" -H env CARGO=/usr/bin/cargo-1.85 RUSTC=/usr/bin/rustc-1.85 \
-  /usr/bin/cargo-1.85 build --release --locked
+# On 22.04 and 24.04 the versioned names are used, because the plain cargo there is too old.
+run sudo -u "$builder" -H env CARGO=/usr/bin/cargo$rust RUSTC=/usr/bin/rustc$rust \
+  /usr/bin/cargo$rust build --release --locked
 built=target/release/mt-web
 if [ "$dry" = no ]; then
   [ -x "$built" ] || stop "The build made no program. Nothing was installed"

@@ -332,6 +332,14 @@ fn users_see_only_their_routers() {
     assert_eq!(checks["checks"].as_object().unwrap().keys().collect::<Vec<_>>(), ["da"]);
     assert!(checks["queue"].is_null(), "no queue stays null: {checks}");
 
+    // A script typed by a user with chosen routers runs on these, but is not kept for everybody's Push all.
+    let form = json!({"ntp": [], "interval": "5m", "lines": 1000, "user": "", "script": ":log info robert"});
+    let v = p.api(&robert, "POST", "basic", json!({"device": "da", "what": ["script"], "form": form.clone()})).1;
+    assert!(v["results"][0]["text"].is_string(), "{v}");
+    assert_eq!(p.api(&owner, "GET", "basic", Value::Null).1["form"]["script"], "");
+    p.api(&owner, "POST", "basic", json!({"device": "da", "what": ["script"], "form": form}));
+    assert_eq!(p.api(&owner, "GET", "basic", Value::Null).1["form"]["script"], ":log info robert");
+
     let before = sb.requests.load(Ordering::SeqCst);
     for (method, path, body) in [
         ("GET", "rows/pool?device=db", Value::Null), ("GET", "traffic?device=db", Value::Null), ("POST", "check", json!({"device": "db"})),

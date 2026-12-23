@@ -1,6 +1,6 @@
 # Uninstall MikroTik Web Overseer from Ubuntu Server
 
-Written for Ubuntu Server 26.10, and the same on 22.04 and 24.04 unless a step says otherwise. Words in CAPITALS are explained in INSTALL-UBUNTU.md (`YOU`, `SERVER`).
+Written for Ubuntu Server 26.10, and the same on 22.04, 24.04 and 26.04 unless a step says otherwise. Words in CAPITALS are explained in INSTALL-UBUNTU.md (`YOU`, `SERVER`).
 
 There are three levels. Choose the one you need:
 
@@ -142,9 +142,9 @@ getent group mt-web
 
 Then do Part 7 and Part 8, and check with Part 9.
 
-## Part 5. Installed with install.sh (Ubuntu 22.04 or 24.04)
+## Part 5. Installed with install.sh
 
-`install.sh` was never used on 26.10 (it refuses that version). If you installed with `sudo bash install.sh` and never installed the package, `apt` does not know the program. Remove it with the script, from the same source folder:
+If you installed with `sudo bash install.sh` and never installed the package, `apt` does not know the program. Remove it with the script, from the same source folder:
 
 ```
 cd ~/mt-web
@@ -247,7 +247,7 @@ sudo rm -r /etc/mt-web
 sudo apt autoremove
 ```
 
-apt lists the packages that only mt-web needed and asks first; read the list before you confirm. On **26.10** this is usually `libssl3t64` (OpenSSL 3, from the package `openssl3`; 26.10 itself uses OpenSSL 4). On 22.04 and 24.04 OpenSSL 3 is used by the whole system, so nothing for mt-web is listed.
+apt lists the packages that only mt-web needed and asks first; read the list before you confirm. On **26.10** this is usually `libssl3t64` (OpenSSL 3, from the package `openssl3`; 26.10 itself uses OpenSSL 4). On 22.04, 24.04 and 26.04 OpenSSL 3 is used by the whole system, so nothing for mt-web is listed.
 
 ### The service's messages (journal)
 
@@ -255,7 +255,7 @@ apt lists the packages that only mt-web needed and asks first; read the list bef
 
 ### Only after install.sh: build tools, source folder, download cache
 
-`install.sh` installed `rustc-1.85 cargo-1.85 gcc libc6-dev libssl-dev pkg-config`. Remove them only if nothing else on the server needs a compiler:
+`install.sh` installed `rustc-1.85 cargo-1.85 gcc libc6-dev libssl-dev pkg-config`. On 26.04 and 26.10 the first two are called `rustc cargo`; write these names in the command there. Remove them only if nothing else on the server needs a compiler:
 
 ```
 sudo apt remove rustc-1.85 cargo-1.85 gcc libc6-dev libssl-dev pkg-config
