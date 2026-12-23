@@ -231,6 +231,7 @@ fn add_demo(app: &App) -> Result<(), String> {
             name: name.into(),
             client: client.into(),
             location: location.into(),
+            kind: ["router", "ap", "router", "ap", "switch"][i].into(),
             label: label.into(),
             host: "127.0.0.1".into(),
             port: sim.as_ref().map_or(1, |s| s.port),

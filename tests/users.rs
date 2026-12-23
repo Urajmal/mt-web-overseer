@@ -116,7 +116,7 @@ fn the_group_read_changes_nothing() {
     let p = page("read", |_| Release::default());
     let s = Sim::start(false, false);
     p.app.add_client(Customer { id: "c1".into(), name: "First".into() }).unwrap();
-    p.app.add_device(Device { id: "a".into(), name: "a".into(), client: "c1".into(), location: String::new(), label: String::new(), host: "127.0.0.1".into(),
+    p.app.add_device(Device { id: "a".into(), name: "a".into(), client: "c1".into(), location: String::new(), kind: String::new(), label: String::new(), host: "127.0.0.1".into(),
         port: s.port, proto: s.proto, user: sim::USER.into(), password: sim::PASSWORD.into(), fingerprint: s.fingerprint.clone() }).unwrap();
     let owner = p.login("owner", PASSWORD).unwrap();
     p.api(&owner, "POST", "users/add", json!({"user": "bor", "password": "bor-password-1", "group": "read", "routers": ["a"]}));
@@ -141,7 +141,7 @@ fn the_group_read_changes_nothing() {
     for (method, path) in [
         ("POST", "rows/pool/add"), ("POST", "rows/pool/edit"), ("POST", "rows/pool/remove"), ("POST", "rows/filter/move"), ("POST", "rows/script/run"), ("POST", "devices"),
         ("POST", "devices/test"), ("PUT", "devices/a"), ("DELETE", "devices/a"), ("POST", "devices/a/secure"), ("POST", "devices/a/router-cert"), ("PUT", "clients/c1"),
-        ("DELETE", "clients/c1"), ("POST", "backup"), ("GET", "backups/b1"), ("GET", "download?device=a&id=*1"), ("GET", "passphrase?device=a&id=*1"), ("POST", "passphrase"),
+        ("DELETE", "clients/c1"), ("POST", "backup"), ("GET", "backups/b1"), ("DELETE", "backups/b1"), ("POST", "devices/a/power"), ("POST", "rows/file/remove"), ("GET", "download?device=a&id=*1"), ("GET", "passphrase?device=a&id=*1"), ("POST", "passphrase"),
         ("PUT", "hub"), ("POST", "plan"), ("POST", "queue"), ("POST", "queue/stop"), ("POST", "queue/dismiss"), ("POST", "basic"), ("PUT", "settings"), ("GET", "site"),
         ("POST", "site"), ("POST", "site/order"), ("GET", "users"), ("POST", "users/add"), ("POST", "users/change"), ("POST", "users/remove"), ("POST", "about/check"),
         ("POST", "about/update"), ("GET", "unknown"),
@@ -289,7 +289,7 @@ fn about_names_the_author_the_license_and_the_source() {
 
 fn add_router(p: &Page, id: &str, client: &str, s: &Sim) {
     let _ = p.app.add_client(Customer { id: client.into(), name: format!("Client {client}") });
-    p.app.add_device(Device { id: id.into(), name: format!("Router {id}"), client: client.into(), location: "Town".into(), label: String::new(), host: "127.0.0.1".into(),
+    p.app.add_device(Device { id: id.into(), name: format!("Router {id}"), client: client.into(), location: "Town".into(), kind: "ap".into(), label: String::new(), host: "127.0.0.1".into(),
         port: s.port, proto: s.proto, user: sim::USER.into(), password: sim::PASSWORD.into(), fingerprint: s.fingerprint.clone() }).unwrap();
 }
 
@@ -336,6 +336,7 @@ fn users_see_only_their_routers() {
     for (method, path, body) in [
         ("GET", "rows/pool?device=db", Value::Null), ("GET", "traffic?device=db", Value::Null), ("POST", "check", json!({"device": "db"})),
         ("POST", "rows/pool/add", json!({"device": "db", "values": {}})), ("PUT", "devices/db", json!({})), ("DELETE", "devices/db", Value::Null),
+        ("POST", "devices/db/power", json!({"action": "restart"})), ("POST", "rows/file/remove", json!({"device": "db"})),
         ("POST", "devices/db/secure", Value::Null), ("POST", "backup", json!({"device": "db", "kind": "rsc"})), ("POST", "updates/check", json!({"device": "db"})),
         ("POST", "plan", json!({"devices": ["da", "db"]})), ("POST", "basic", json!({"device": "db"})), ("GET", "download?device=db&id=*1", Value::Null),
         // Only with the webpage settings:

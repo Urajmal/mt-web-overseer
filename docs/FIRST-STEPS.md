@@ -172,7 +172,8 @@ Start with one unimportant router. Everything was tested only against simulated 
 2. Fill in:
    - **Device name**: any name, for example `Office`. Empty uses the address.
    - **Client**: the customer or place the router belongs to. A new name adds a new client.
-   - **Connection label** (optional): how the server reaches it, for example `LAN`, `WireGuard` or `Public IP or Cloud address`.
+   - **Device type**: **Router**, **Access point** or **Switch**. You can filter by it at the top of the page.
+   - **Connection label** (optional): how the server reaches it, for example `LAN`, `WireGuard` or `Public IP or Cloud address`. With `WireGuard` in it, the page warns before changes that could end the tunnel.
    - **Protocol** and **Port**: from the table in step 7. The port changes with the protocol.
    - **IP address or host name**: `ROUTER`.
    - **Router username** and **Password**: the user from step 7.

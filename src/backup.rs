@@ -1,5 +1,5 @@
 //! RSC and BACKUP files: made on the router, waited for, and copied to this server where the version allows it.
-//! Nothing here ever deletes a backup, on either side.
+//! Nothing here deletes a backup by itself. Only the bin on the page does, for one copy on this server at a time.
 use crate::api::{describe, download_named, fail, list, router, text, written, Res};
 use crate::client::{Client, Error};
 use crate::config::Limits;
@@ -203,6 +203,22 @@ impl Shelf {
     pub fn newest(&self, device: &str) -> Option<u64> {
         let index = self.index.lock().unwrap();
         index.iter().rev().find(|e| e["device"] == device && self.path(e).is_file())?["time"].as_u64()
+    }
+
+    /// Deletes one copy on this server, never the file on the router. Returns what the list said about it.
+    pub fn remove(&self, id: &str) -> Res<Value> {
+        let mut index = self.index.lock().unwrap();
+        let Some(at) = index.iter().position(|e| e["id"] == id) else { return fail(404, "input", "This backup is no longer on this server") };
+        match std::fs::remove_file(self.path(&index[at])) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return fail(500, "local", format!("This backup cannot be deleted: {e}")),
+            _ => {}
+        }
+        let gone = index.remove(at);
+        // When only the list cannot be saved, the next start still leaves the missing file out.
+        if let Err(e) = private_write(&self.dir.join("index.json"), serde_json::to_string_pretty(&*index).unwrap().as_bytes()) {
+            eprintln!("{e}");
+        }
+        Ok(gone)
     }
 
     pub fn read(&self, id: &str) -> Res<Vec<u8>> {

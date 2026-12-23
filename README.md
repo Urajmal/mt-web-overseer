@@ -27,8 +27,8 @@ Each [release on GitHub](https://github.com/Urajmal/mt-web-overseer/releases/lat
 
 | File | What it is |
 |---|---|
-| `mt-web_0.8.0-1_amd64.deb` | The Ubuntu package (amd64) |
-| `mt-web_0.8.0-1_amd64.deb.sig` | Its signature. Updates from the page install only signed packages |
+| `mt-web_0.9.0-1_amd64.deb` | The Ubuntu package (amd64) |
+| `mt-web_0.9.0-1_amd64.deb.sig` | Its signature. Updates from the page install only signed packages |
 | `SHA256SUMS` | Checksums of all files: `sha256sum -c --ignore-missing SHA256SUMS` checks the ones you downloaded |
 | `MikroTik-Web-Overseer-Manual.pdf` | All manuals below in one PDF |
 | `MikroTik-Web-Overseer.nfo` | One page: what it does, install, first steps |
@@ -40,10 +40,10 @@ What changed in each version: [CHANGELOG.md](CHANGELOG.md).
 
 ### With the package (easiest)
 
-`dist/` holds the package `mt-web_0.8.0-1_amd64.deb` and seven manuals. Copy the package to the server and run:
+`dist/` holds the package `mt-web_0.9.0-1_amd64.deb` and seven manuals. Copy the package to the server and run:
 
 ```
-sudo apt install ./mt-web_0.8.0-1_amd64.deb
+sudo apt install ./mt-web_0.9.0-1_amd64.deb
 sudo -u mt-web mt-web set-login
 sudo systemctl restart mt-web
 ```
@@ -152,6 +152,8 @@ Because the copies are in the data folder, updates with `install.sh` keep them, 
 - **Back to self-signed:** delete the two lines `MT_WEB_CERT=` and `MT_WEB_KEY=` from `/etc/mt-web.conf`, then restart. The self-signed certificate in `tls/` is still there.
 - **Another settings file:** add `--config FILE`.
 
+The same is possible in the page, without the terminal: **Webpage certificate** > **Upload your own certificate**. Type the DNS name, choose the certificate and its key as PEM files, and the intermediate certificates if your provider gave them as a separate file. The key must not be encrypted, and `.pfx` files have to be converted to PEM first. The files are checked before anything changes.
+
 ### Your own certificate on a router
 
 The same kind of certificate can also go onto a router, so that browsers opening the router itself see it. Open the router's own page (click its card) and press **Replace HTTPS certificate**:
@@ -204,7 +206,7 @@ The first connection shows the fingerprint of the router's certificate. Compare 
 
 ## Backups and updates
 
-**Updates and backups** is the first entry of the menu, above Overview, in its own marked block, and the first chip on a phone. Its amber number counts the routers in the current filter with a RouterOS or firmware update waiting; a dot shows while an update runs, and "!" after an update that was interrupted. On a router's own page its tile comes first.
+**Updates and backups** is the first entry of the menu, above Overview, in its own marked block, and the first chip on a phone. Its amber number counts the routers in the current filter with a RouterOS or firmware update waiting; a dot shows while an update runs, and "!" after an update that was interrupted. On a router's own page its tile comes first, and looks like the others.
 
 On the page **Updates and backups**:
 
@@ -215,7 +217,7 @@ On the page **Updates and backups**:
 - **Stop after this router** lets the current one finish and cancels the others.
 - If the server restarts in the middle, the queue is not continued, and there is no Resume. The page shows clearly what happened: the heading counts the routers updated, failed, with unknown result and not started, and says "Stopped at TIME because this program stopped. Not continued." Failed and unknown rows show the version the router has now, from the normal background check. The Overview shows a notice until you press **Dismiss**.
 
-Backups hold passwords and keys. They are never deleted by this program, so look at the space they use now and then.
+Backups hold passwords and keys. The program never deletes them by itself, so look at the space they use now and then. The bin next to **Download** in the list **Saved backups** removes one from this server; the copy on the router stays until you delete it under **Files**.
 
 ## Good to know
 
@@ -229,7 +231,14 @@ Backups hold passwords and keys. They are never deleted by this program, so look
 - **Files** are checked against the size the router reports. RouterOS 6 can only hand over small files.
 - **Log size:** at the top of the Log page, "Lines kept in this page's log" offers 1,000 (the default), 2,000, 3,000, 5,000 or 10,000. A smaller number asks first, then deletes the oldest lines at once. The search looks only at the kept lines. After an update from a version that kept 5,000 lines, the log is cut to 1,000 at the first start unless you choose more. This is not the router setting "Lines kept in memory" under Basic settings.
 - **Routers that cannot be reached:** a red number next to **Overview** in the menu counts them, on every page. Point at it to read why. Pages that show several routers no longer put a red bar for each of them.
-- **Cards:** the clients stand next to each other when the window has room. Each card has **Connect**, then **Device settings**, **Copy address**, **Rename** (the router's name, System > Identity) and **Remove** (from this page only; nothing changes on the router). The connection label and the update state are on the router's own page and on Updates and backups.
+- **Cards:** all cards have the same size and fill the window; Small, Medium and Large choose how much is on them. The client and the location are the small line under the name. Each card has **Connect**, then **Restart**, **Shutdown**, **Device settings**, **Copy address**, **Rename** (the router's name, System > Identity) and **Remove** (from this page only; nothing changes on the router). **List** shows one table per client, and there a client can be renamed or removed.
+- **Restart and Shutdown** ask first and are written to the log. They are off while a router does not answer. A router that was shut down cannot be switched on from here: somebody has to unplug its power and plug it in again.
+- **Filters:** client, location, device type (Router, Access point, Switch) and device, on every page about routers. Devices with the same name are one entry, for example `L009UiGS-2HaxD (2)`, and it shows all of them. The type is set in **Device settings**.
+- **The chosen router** stands next to the name of every section, with its client and location.
+- **Menu:** **Fold the menu** at its bottom leaves only the icons. The browser remembers it.
+- **Routers behind WireGuard:** if the connection label contains "WireGuard", the confirmation of every change says that the router is reached through the tunnel, and what this change could do to it. A change of a WireGuard interface warns on every router. It is only a warning: the page cannot know which change really ends the tunnel. There is no page for WireGuard peers and keys; use WinBox for them.
+- **Deleting files:** the bin on the page **Files** deletes a file on the router, after a question and without undo. Folders cannot be deleted here.
+- **Address lists:** a tab of **Firewall**. Entries with a timeout are made by the router as dynamic and cannot be edited, as in WinBox.
 - **Users and routers:** each webpage user sees only the routers ticked for them, except the main login and users with **Webpage settings**. See [docs/USERS-AND-UPDATES.md](docs/USERS-AND-UPDATES.md).
 - **OS Update** and **updates from the page** need the Ubuntu package, which installs their small root helpers (`mt-web-os.path`, `mt-web-update.path`). With install.sh or on Windows the page says they are not available.
 - **Ubuntu versions:** the package is tested on 22.04 and 24.04. It needs libssl3 or libssl3t64, so it also fits newer releases such as 26.10, which were not tested.

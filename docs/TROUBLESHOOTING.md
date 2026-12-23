@@ -11,7 +11,7 @@ journalctl -u mt-web -n 50 --no-pager
 
 ## While installing
 
-### "Unable to locate package mt-web_0.8.0-1_amd64.deb" or "Unsupported file ... given on commandline"
+### "Unable to locate package mt-web_0.9.0-1_amd64.deb" or "Unsupported file ... given on commandline"
 
 The `./` is missing, or you are in another folder.
 
@@ -19,7 +19,7 @@ The `./` is missing, or you are in another folder.
 ls *.deb
 ```
 
-Fix: go to the folder that holds the file (`cd ~`) and type `sudo apt install ./mt-web_0.8.0-1_amd64.deb` with `./` in front.
+Fix: go to the folder that holds the file (`cd ~`) and type `sudo apt install ./mt-web_0.9.0-1_amd64.deb` with `./` in front.
 
 ### "package architecture (amd64) does not match system (arm64)"
 

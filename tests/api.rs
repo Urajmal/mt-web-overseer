@@ -165,6 +165,7 @@ fn device(id: &str, s: &Sim) -> Device {
         name: id.into(),
         client: "c1".into(),
         location: "Cellar".into(),
+        kind: "router".into(),
         label: "WireGuard".into(),
         host: "127.0.0.1".into(),
         port: s.port,
@@ -235,7 +236,7 @@ fn add_edit_remove(name: &str, a: &Sim) {
     let sample = |t: &str, f: &str| match (t, f) {
         ("address", "address") => "172.16.0.1/24",
         ("netwatch", "host") | ("dhcp-lease", "address") => "172.16.0.9",
-        ("dhcp-network", "address") => "172.16.0.0/24",
+        ("dhcp-network", "address") | ("address-list", "address") => "172.16.0.0/24",
         ("pool", "ranges") => "172.16.0.10-172.16.0.20",
         ("vlan", "vlan-id") | ("bridge-vlan", "vlan-ids") => "77",
         ("forward", "dst-port") => "9000",
@@ -283,7 +284,7 @@ fn add_edit_remove(name: &str, a: &Sim) {
         assert_eq!(web.rows(key, "a").len(), before);
         tested += 1;
     }
-    assert_eq!(tested, 14);
+    assert_eq!(tested, 15);
 }
 
 #[test]
@@ -1384,6 +1385,98 @@ fn backups_are_found_by_name_with_short_names() {
             assert!(name.ends_with(&want) && !name.contains('Z'), "{proto}: {name} should end with {want}");
         }
     }
+}
+
+#[test]
+fn one_backup_is_deleted_from_this_server_only() {
+    let s = Sim::start(false, false);
+    let web = quick_web("backup-delete", &[("a", &s)]);
+    for kind in ["backup", "rsc"] {
+        assert_eq!(back_up(&web, kind).0, 200);
+    }
+    let all = saved(&web);
+    let (id, name) = (all[0]["id"].as_str().unwrap(), all[0]["name"].as_str().unwrap());
+    assert_eq!(web.api("DELETE", &format!("backups/{id}"), Value::Null).0, 200);
+    assert_eq!(saved(&web), all[1..], "the other one stays");
+    assert!(!web.dir.join("backups/c1-First").join(name).exists());
+    assert!(s.files.lock().unwrap().contains_key(name), "the file on the router stays");
+    assert_eq!(web.api("DELETE", &format!("backups/{id}"), Value::Null).0, 404);
+    assert_eq!(web.api("DELETE", "backups/..%2Findex.json", Value::Null).0, 404);
+    assert_eq!(mt_web::backup::Shelf::open(&web.dir).unwrap().list(|_| true)["files"].as_array().unwrap().len(), 1);
+    assert!(std::fs::read_to_string(web.dir.join("log.jsonl")).unwrap().contains("backup deleted from this server"));
+}
+
+#[test]
+fn files_are_deleted_on_the_router() {
+    for (kind, s) in every_kind() {
+        let web = Web::start(&format!("file-delete-{kind}"), &[("a", &s)]);
+        let row = web.row("file", "a", "name", "notes.txt");
+        let mut other = row.clone();
+        other["size"] = "1".into();
+        assert_eq!(web.change("file", "remove", "a", &other, json!({})).0, 409, "{kind}: changed meanwhile");
+        other["size"] = row["size"].clone();
+        other["name"] = "daily.backup".into();
+        assert_eq!(web.change("file", "remove", "a", &other, json!({})).0, 409, "{kind}: another file under this id");
+        let folder = web.row("file", "a", "name", "skins");
+        assert_eq!(web.change("file", "remove", "a", &folder, json!({})).0, 400, "{kind}: folders stay");
+        assert_eq!(web.rows("file", "a").len(), 3, "{kind}");
+        let (status, v) = web.change("file", "remove", "a", &row, json!({}));
+        assert_eq!(status, 200, "{kind}: {v}");
+        let left: Vec<Value> = web.rows("file", "a").iter().map(|r| r["name"].clone()).collect();
+        assert_eq!(left, ["skins", "daily.backup"], "{kind}");
+        assert_eq!(web.change("file", "remove", "a", &row, json!({})).0, 409, "{kind}: already gone");
+    }
+    // Ids that are not `*` and hex, and a router that takes only the name.
+    let s = Sim::start(false, false);
+    s.menus.lock().unwrap().get_mut("file").unwrap()[2][".id"] = "*notes.txt".into();
+    s.faults.lock().unwrap().push("no-file-id");
+    let web = Web::start("file-delete-name", &[("a", &s)]);
+    let row = web.row("file", "a", "name", "notes.txt");
+    let (status, v) = web.change("file", "remove", "a", &row, json!({}));
+    assert_eq!(status, 200, "{v}");
+    assert_eq!(web.rows("file", "a").len(), 2);
+}
+
+#[test]
+fn routers_restart_and_shut_down() {
+    for (kind, s) in every_kind() {
+        *s.restart.lock().unwrap() = Duration::from_millis(300);
+        let web = Web::start(&format!("power-{kind}"), &[("a", &s)]);
+        let power = |action: &str| web.api("POST", "devices/a/power", json!({"action": action}));
+        assert_eq!(power("format").0, 400);
+        assert!(ran(&s, "system/reboot").is_none() && ran(&s, "system/shutdown").is_none());
+        let (status, v) = power("restart");
+        assert_eq!(status, 200, "{kind}: {v}");
+        assert!(ran(&s, "system/reboot").is_some(), "{kind}");
+        wait_for("the router is back", || web.check("a").0 == 200);
+        let (status, v) = power("shutdown");
+        assert_eq!(status, 200, "{kind}: {v}");
+        assert!(ran(&s, "system/shutdown").is_some(), "{kind}");
+        assert_eq!(web.check("a").0, 502, "{kind}: it is off");
+        assert_eq!(power("restart").0, 502, "{kind}: an unreachable router is an error, not a success");
+        let log = std::fs::read_to_string(web.dir.join("log.jsonl")).unwrap();
+        assert!(log.contains(r#""action":"restart""#) && log.contains(r#""action":"shutdown""#), "{log}");
+    }
+}
+
+#[test]
+fn device_types_are_saved() {
+    let web = Web::start("types", &[]);
+    let form = |kind: Value| json!({"name": "one", "client": "Bakery", "type": kind, "host": "127.0.0.1", "port": 1, "proto": "http", "user": "x", "password": "y"});
+    let (_, d) = web.api("POST", "devices", form(Value::Null));
+    assert_eq!(d["type"], "router", "without a type it is a router");
+    let path = format!("devices/{}", d["id"].as_str().unwrap());
+    assert_eq!(web.api("PUT", &path, form(json!("toaster"))).0, 400);
+    assert_eq!(web.api("PUT", &path, form(json!("switch"))).1["type"], "switch");
+    assert_eq!(web.api("PUT", &path, form(Value::Null)).1["type"], "switch", "it stays when nothing is said");
+    assert_eq!(web.api("GET", "info", Value::Null).1["devices"][0]["type"], "switch");
+    assert_eq!(Store::open(&web.dir).unwrap().data.devices[0].kind, "switch");
+    // A list from before 0.9.0 has no types.
+    let file = web.dir.join("devices.json");
+    let mut old: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    old["devices"][0].as_object_mut().unwrap().remove("type");
+    std::fs::write(&file, old.to_string()).unwrap();
+    assert_eq!(Store::open(&web.dir).unwrap().data.devices[0].kind, "router");
 }
 
 #[test]

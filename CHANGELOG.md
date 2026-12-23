@@ -3,6 +3,21 @@
 All published and unpublished versions of MikroTik Web Overseer (`mt-web`), newest first.
 Made from `packaging/debian/changelog` by `packaging/changelog-md.sh`. Do not edit by hand.
 
+## 0.9.0 (2026-12-23)
+
+- Overview: Restart and Shutdown for every router, on the cards, in the list and on the router page. Both ask first. After a shutdown somebody has to switch the router on again at its place.
+- Overview: all cards have the same size, whatever the names, also in the last row. The client is a small line on the card. The cards no longer have client headings; Rename client and Remove client are in the List.
+- New field Device type: Router, Access point or Switch, and a filter for it at the top. Devices from before are routers until you change them.
+- Devices with the same name are one entry in the device filter, for example "L009UiGS-2HaxD (2)", which shows all of them.
+- The chosen router is shown next to the name of every section.
+- The menu folds to its icons, with the button at its bottom.
+- Closer lines everywhere: menu, tables, log, forms and filters. The tiles on the router page are smaller, and none is marked.
+- Files: delete a file on the router. Folders cannot be deleted.
+- Updates and backups: remove a saved RSC or BACKUP from this server. The copy on the router stays.
+- Firewall: new tab Address lists.
+- Warnings before changes on routers that are reached through WireGuard (by their connection label), and before changes of a WireGuard interface, with what can go wrong for DHCP, addresses, firewall and the others.
+- Webpage certificate: "Upload your own certificate" is easier to find, and takes the intermediate certificates as a separate file.
+
 ## 0.8.0 (2026-12-21)
 
 - Fixed: RSC and Backup ended with "could not be copied here: Bad row id" on RouterOS versions that give files ids of another kind. The file is now found by its name.

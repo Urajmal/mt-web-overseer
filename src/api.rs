@@ -13,7 +13,7 @@ use crate::routercert;
 use crate::secure;
 use crate::site::Site;
 use crate::status::Status;
-use crate::store::{Customer, Data, Device, Proto, Store};
+use crate::store::{Customer, Data, Device, Proto, Store, KINDS};
 use crate::wifi;
 use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, HashMap};
@@ -362,7 +362,7 @@ impl App {
             match (req.method.as_str(), parts.as_slice()) {
                 (_, ["devices", "test"]) => {}
                 (_, ["devices", id, ..]) => asked.push(id.to_string()),
-                ("GET", ["backups", id]) => asked.extend(self.shelf.device_of(id)),
+                ("GET" | "DELETE", ["backups", id]) => asked.extend(self.shelf.device_of(id)),
                 ("POST", ["queue", "stop" | "dismiss"]) => {
                     let q = self.queue.view();
                     asked.extend(list(&q["steps"]).map(|s| text(s, "device").to_string()));
@@ -406,6 +406,7 @@ impl App {
             ("POST", ["devices", "test"]) => ok(self.test_device(&body)?),
             ("PUT", ["devices", id]) => ok(self.save_device(Some(id), &body)?),
             ("POST", ["devices", id, "secure"]) => ok(self.secure(id)?),
+            ("POST", ["devices", id, "power"]) => ok(self.power(id, text(&body, "action"))?),
             ("POST", ["devices", id, "router-cert"]) => ok(self.router_cert(id, &body)?),
             ("DELETE", ["devices", id]) => {
                 let device = self.device(id)?.0;
@@ -451,6 +452,11 @@ impl App {
             }
             ("GET", ["backups"]) => ok(self.shelf.list(|d| who.may(d))),
             ("GET", ["backups", id]) => Ok(Response::new(200, "application/octet-stream", self.shelf.read(id)?)),
+            ("DELETE", ["backups", id]) => {
+                let e = self.shelf.remove(id)?;
+                self.log.add(json!({"action": "backup deleted from this server", "client": e["client-name"], "device": e["device-name"], "notes": [e["name"]], "result": "ok"}));
+                ok(json!({}))
+            }
             ("POST", ["check"]) => ok(self.check(text(&body, "device"))?),
             ("GET", ["log"]) => {
                 // Without all routers: what this user did, and what concerns the routers of this user.
@@ -674,12 +680,18 @@ impl App {
             password = old.as_ref().map(|d| d.password.clone()).unwrap_or_default();
         }
         let name = Some(short(b, "name", "name")?).filter(|n| !n.is_empty()).unwrap_or_else(|| host.clone());
+        let kind = match text(b, "type") {
+            "" => old.as_ref().map_or("router".into(), |d| d.kind.clone()),
+            k if KINDS.contains(&k) => k.into(),
+            _ => return fail(400, "input", "Choose the device type: router, access point or switch"),
+        };
         let fingerprint = b["fingerprint"].as_str().filter(|f| proto.encrypted() && !f.is_empty()).map(String::from);
         Ok(Device {
             id: old.map(|d| d.id).unwrap_or_else(|| random_id('d')),
             name,
             client: String::new(),
             location: short(b, "location", "location")?,
+            kind,
             label: short(b, "label", "connection label")?,
             host,
             port,
@@ -721,6 +733,28 @@ impl App {
 
     fn test_device(&self, b: &Value) -> Res<Value> {
         overview(&Client::new(&self.device_form(b["id"].as_str(), b)?, self.answer))
+    }
+
+    /// Restarts a router or switches it off.
+    fn power(&self, id: &str, action: &str) -> Res<Value> {
+        let (command, title) = match action {
+            "restart" => ("system/reboot", "restart"),
+            "shutdown" => ("system/shutdown", "shutdown"),
+            _ => return fail(400, "input", "Choose restart or shutdown"),
+        };
+        let (d, client) = self.device(id)?;
+        let _hold = self.hold(id, if action == "restart" { "A restart" } else { "A shutdown" })?;
+        // Asked first, so that only a router that answers now can count as restarted without a confirmation.
+        router(client.get("system/identity"))?;
+        // Many routers go down before they answer. Then the command arrived, but nobody confirmed it.
+        let result = match client.call("POST", command, Some(&json!({})), false) {
+            Err(Error::Net { sent: true, .. }) => Ok(json!({"confirmed": false})),
+            r => router(r).map(|_| json!({"confirmed": true})),
+        };
+        self.log.add(json!({"action": title, "client": self.client_name(&d.client), "device": d.name, "host": d.host,
+            "notes": if result.as_ref().is_ok_and(|v| v["confirmed"] == false) { json!(["The router did not confirm the command before the connection ended"]) } else { Value::Null },
+            "result": match &result { Ok(_) => json!("ok"), Err((_, e)) => e["error"].clone() }}));
+        result
     }
 
     /// Turns on HTTPS or API-SSL, proves that it works, and only then uses it from now on.
@@ -907,6 +941,12 @@ impl App {
             let result = written(client.call("PUT", path, Some(&new), false));
             self.record(&device, t, op, &Value::Null, &new, &result);
             return Ok(json!({"row": result?}));
+        }
+
+        if path == "file" {
+            let result = delete_file(&client, b);
+            self.record(&device, t, op, &json!({".id": b["id"], "name": b["original"]["name"]}), &Value::Null, &result);
+            return result;
         }
 
         // Every other change works on a row that exists, and that still looks as it did on the page.
@@ -1317,6 +1357,35 @@ fn move_row(c: &Client, t: &Value, id: &str, b: &Value) -> Res<Value> {
         return fail(502, "router", "The router accepted the command, but the order is not as expected. Reload and check it");
     }
     Ok(Value::Null)
+}
+
+/// Deletes one file on the router, after checking that it is still the one shown on the page, and proves that it is gone.
+/// File ids are not always `*` and hex, so the row is found in the router's own list.
+fn delete_file(c: &Client, b: &Value) -> Res<Value> {
+    let (id, seen) = (text(b, "id"), &b["original"]);
+    let files = || c.get("file?.proplist=.id,name,type,size");
+    let now = router(files())?;
+    let Some(f) = list(&now).find(|f| !id.is_empty() && f[".id"] == id && f["name"] == seen["name"]) else {
+        return fail(409, "conflict", "This file no longer exists on the router");
+    };
+    if ["directory", "disk"].contains(&text(f, "type")) {
+        return fail(400, "input", "Folders cannot be deleted here");
+    }
+    if f["size"] != seen["size"] {
+        return fail(409, "conflict", "This file was changed on the router in the meantime. Nothing was deleted");
+    }
+    let name = text(f, "name");
+    let remove = |body: Value| written(c.call("POST", "file/remove", Some(&body), false));
+    // Where the id is not accepted, the full name is: it belongs to one file only.
+    match remove(json!({".id": id})) {
+        Err((_, e)) if e["kind"] == "router" && text(&e, "error").to_lowercase().contains("no such item") => remove(json!({"numbers": name}))?,
+        r => r?,
+    };
+    let after = files().map_err(|_| Error::Net { message: "The list of files could not be read back".into(), sent: true });
+    if list(&written(after)?).any(|f| f["name"] == name) {
+        return fail(502, "router", format!("The router accepted the command, but {name} is still there"));
+    }
+    Ok(json!({"row": null}))
 }
 
 /// A file by its row id, as the Files page sends it. Newer RouterOS versions give files ids that are not `*` and hex,

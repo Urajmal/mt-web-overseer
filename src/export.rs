@@ -143,6 +143,8 @@ fn read(v: &Value) -> Result<Data, String> {
             name: if name.is_empty() { host.clone() } else { name },
             client: client.into(),
             location: short(d, "location")?,
+            // Empty in files from before 0.9.0. A router that is here already then keeps its type.
+            kind: text(d, "type").into(),
             label: short(d, "label")?,
             host,
             port,
@@ -187,6 +189,9 @@ fn merged(now: &Data, from: &Data) -> (Data, Vec<Value>) {
             Some(i) => {
                 let old = out.devices[i].name.clone();
                 new.id = out.devices[i].id.clone();
+                if new.kind.is_empty() {
+                    new.kind = out.devices[i].kind.clone();
+                }
                 out.devices[i] = new.clone();
                 json!(old)
             }

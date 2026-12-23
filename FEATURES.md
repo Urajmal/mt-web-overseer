@@ -8,8 +8,8 @@ Every feature of mt-overseer 0.4.0, and of its finished local branches, with its
 
 | Feature | State | Where, or why not |
 |---|---|---|
-| Clients with their own devices, add, rename, delete | done | Overview. A new client is made by typing its name in the device form |
-| Number of devices per client | done | Next to the client's name |
+| Clients with their own devices, add, rename, delete | done | Overview; rename and remove a client in its List. A new client is made by typing its name in the device form |
+| Number of devices per client | done | Next to the client's name in the List |
 | Device with name, address, protocol, port, user, password, connection label | done | Device settings, with a location in addition |
 | REST over HTTPS and HTTP, API and API-SSL, RouterOS 6 and 7 | done | Device settings |
 | Passwords kept out of the data file | done differently | Encrypted in `devices.json` with a key in `secret.key`, because Ubuntu has no Credential Manager |
@@ -63,7 +63,7 @@ Every feature of mt-overseer 0.4.0, and of its finished local branches, with its
 | Same major version only | done | Refused for 6 to 7 in the plan and again before the download |
 | RSC and BACKUP, `flash/` folder, copy from 7.13 on, size check | done | Updates and backups |
 | Age of the last backup | done | Card and table. Counts BACKUP and RSC, mt-overseer counts only BACKUP |
-| Backups folder button | not applicable | The files are on the server. The page shows the folder and has a download button for each file |
+| Backups folder button | not applicable | The files are on the server. The page shows the folder and has a download and a remove button for each file |
 | Automatic backup before an update (branch) | done | Both files. Without "update anyway" |
 | Bulk update: test first, hub last, stop at a failure, Stop button (branch) | done | Update selected |
 | After a restart of the server during a bulk update | done differently | Not continued, no Resume. Counts of updated, failed, unknown and not started, the current version on failed rows, a notice on the Overview until Dismiss |
@@ -92,6 +92,12 @@ Every feature of mt-overseer 0.4.0, and of its finished local branches, with its
 | OS Update: apt, new Ubuntu release, restart and shutdown of the server | done (0.7.0) | **OS Update**. Only with the Ubuntu package (helper mt-web-os.path) |
 | Small, medium and large cards, and a list of routers | done (0.7.0) | **Overview**, the buttons beside the search |
 | Cards that fill the window, Rename and Remove on every card, red number for routers that cannot be reached | done (0.8.0) | **Overview**, and the menu entry Overview |
+| Restart and Shutdown of a router | done (0.9.0) | **Overview** cards, List and router page, after a question |
+| Cards of equal size, menu that folds to icons, closer lines | done (0.9.0) | Everywhere |
+| Device type (Router, Access point, Switch) with its own filter, equal names as one entry in the device filter | done (0.9.0) | **Device settings**, and the filters at the top |
+| Warnings before changes on routers reached through WireGuard | done (0.9.0) | Every confirmation. By the connection label |
+| Delete files on a router, remove saved backups from the server | done (0.9.0) | **Files**, and **Updates and backups** |
+| Firewall address lists | done (0.9.0) | **Firewall**, tab **Address lists** |
 | About, and updates from GitHub | done (0.5.0) | **About and updates**. Installs only packages signed by the owner |
 | Let's Encrypt, uploaded certificate and HTTPS port, set in the page | done (0.4.0) | **Webpage certificate**. HTTP check on port 80 or DNS check via Cloudflare, renewed automatically |
 | Your own certificate on a router's HTTPS service (www-ssl), replacing the current one | done | Router page, **Replace HTTPS certificate**. RouterOS 7, encrypted connections only, proven by a fresh handshake, rolled back on failure, pin moved |

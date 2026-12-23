@@ -12,14 +12,17 @@
 <aside>
   <div class="brand"><img src="/icon.svg" alt="" width="28" height="28"><span>MikroTik Web Overseer</span></div>
   <nav id="nav" aria-label="Sections"></nav>
+  <button id="fold" type="button" class="btn ghost"></button>
 </aside>
 <div class="main">
   <header>
     <h1 id="title"></h1>
+    <span id="selected" class="badge accent" hidden></span>
     <span id="demo" class="badge demo" hidden title="These are simulated routers, not your own">DEMO</span>
     <div class="grow"></div>
     <select id="client" aria-label="Client"></select>
     <select id="place" aria-label="Location"></select>
+    <select id="type" aria-label="Device type"></select>
     <select id="device" aria-label="Device"></select>
     <button id="reload" class="btn"></button>
     <button id="theme" class="btn icon"></button>

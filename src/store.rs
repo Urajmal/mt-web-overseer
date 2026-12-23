@@ -43,6 +43,8 @@ pub struct Device {
     /// Id of the client (customer) it belongs to.
     pub client: String,
     pub location: String,
+    /// What it is: `router`, `ap` or `switch`. Only for the page; every kind is asked the same way.
+    pub kind: String,
     /// How it is reached, such as WireGuard or Public IP or Cloud address. Free text.
     pub label: String,
     pub host: String,
@@ -53,10 +55,18 @@ pub struct Device {
     pub fingerprint: Option<String>,
 }
 
+/// The device types of the page. Lists saved before 0.9.0 have none: those are routers.
+pub const KINDS: [&str; 3] = ["router", "ap", "switch"];
+
+/// A known device type, or `router`.
+pub fn kind_or_router(s: &str) -> &'static str {
+    KINDS.into_iter().find(|k| *k == s).unwrap_or("router")
+}
+
 impl Device {
     /// What the page may see: everything except the password.
     pub fn public(&self) -> Value {
-        json!({"id": self.id, "name": self.name, "client": self.client, "location": self.location, "label": self.label,
+        json!({"id": self.id, "name": self.name, "client": self.client, "location": self.location, "type": kind_or_router(&self.kind), "label": self.label,
                "host": self.host, "port": self.port, "proto": self.proto.name(), "encrypted": self.proto.encrypted(),
                "user": self.user, "fingerprint": self.fingerprint})
     }
@@ -133,6 +143,7 @@ impl Store {
                 name: s("name"),
                 client: s("client"),
                 location: s("location"),
+                kind: kind_or_router(&s("type")).into(),
                 label: s("label"),
                 host: s("host"),
                 port: port.unwrap_or(proto.port()),

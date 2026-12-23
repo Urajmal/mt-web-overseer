@@ -45,9 +45,13 @@ check(all('.device').every((d) => !/available|up to date|not checked|WireGuard/.
 const broken = await until('red number next to Overview', () => { const b = document.querySelector('#nav a[data-key=overview] .count.broken'); return b && !b.hidden && b; });
 check(broken.textContent === String(all('.device.offline, .device.problem').length) && broken.title.includes('Pool house'), `red number ${broken.textContent}: ${broken.title}`);
 const tools = all('.device')[0].querySelector('.actions');
-check(['Connect', 'Device settings', 'Copy address', 'Rename', 'Remove'].every((x) => tools.textContent.includes(x) || tools.querySelector(`[aria-label="${x}"],[title="${x}"]`)), 'Rename and Remove next to Connect: ' + tools.textContent);
+check(['Connect', 'Restart', 'Shutdown', 'Device settings', 'Copy address', 'Rename', 'Remove'].every((x) => tools.textContent.includes(x) || tools.querySelector(`[aria-label="${x}"],[title="${x}"]`)), 'Rename and Remove next to Connect: ' + tools.textContent);
 
-check(all('.device').length === 5 && all('.client').length === 3, 'five cards of three clients');
+check(all('.device').length === 5 && !all('.client').length && !btn('Rename client Example Bakery'), 'five cards in one grid, no heading with icons above them');
+const same = (cards) => new Set(cards.map((d) => { const b = d.getBoundingClientRect(); return `${Math.round(b.width)}x${Math.round(b.height)}`; }));
+check(same(all('.device')).size === 1, 'all cards have the same size: ' + [...same(all('.device'))].join());
+const nameSize = (q) => parseFloat(getComputedStyle(all('.device')[0].querySelector(q)).fontSize);
+check(nameSize('.of') <= 12 && nameSize('.of') < nameSize('h2'), 'small client name');
 for (const x of ['Example Bakery', 'Town', 'RB5009UG+S+', '7.26', 'Uptime', 'Temperature', 'CPU', 'Memory', 'Disk']) check(all('.device')[0].textContent.includes(x), x);
 check(document.querySelector('.device.offline').textContent.includes('Last seennever'), 'last seen');
 // Cloud address and Public IP from IP Cloud, right after RouterOS, inside the card.
@@ -138,12 +142,18 @@ await closed();
 all('.pick-one').filter((x) => x.checked).forEach((x) => x.click());
 all('.device a.open')[2].click();
 await until('router page', () => all('.tile').length === 15 && document.querySelector('.device.online'));
-check(document.getElementById('title').textContent === 'Workshop' && document.body.textContent.includes('encrypted only by the tunnel'), 'title and warning');
+check(document.getElementById('title').textContent === 'Overview' && document.getElementById('selected').textContent.includes('Workshop \u00b7 Example Garage') && document.title.startsWith('Workshop - ') && document.body.textContent.includes('encrypted only by the tunnel'), 'title and warning');
 
 //# 01d2-router-tile
 const tile = all('.tile')[0];
-check(tile.textContent.trim() === 'Updates and backups' && tile.classList.contains('pinned'), `first tile: ${tile.textContent}`);
-check(all('.tile.pinned').length === 1, 'only one marked tile');
+check(tile.textContent.trim() === 'Updates and backups' && !all('.tile.pinned').length, `first tile: ${tile.textContent}`);
+check(new Set(all('.tile').map((t) => getComputedStyle(t).backgroundColor + getComputedStyle(t).borderColor)).size === 1, 'no tile is marked');
+check(all('.tile').every((t) => t.offsetHeight <= 34), 'small tiles: ' + tile.offsetHeight);
+for (const [hash, text] of [['#/log', 'Only problems'], ['#/files?device=demo3', 'daily.backup'], ['#/site', 'In use now']]) {
+  await go(hash, text);
+  const chip = document.getElementById('selected');
+  check(hash.includes('demo3') ? !chip.hidden && chip.textContent.includes('Workshop') : chip.hidden, `selected router on ${hash}: ${chip.textContent}`);
+}
 
 //# 01d3-cert-v6
 await go('#/overview?device=demo4', 'Reception');
@@ -189,7 +199,61 @@ await click('Connect', () => document.querySelector('.device.offline'));
 await until('reason', () => top()?.textContent.includes('cannot be reached'));
 await click('Close', top);
 
+//# 01e2-type-filter
+const names = () => all('.device').map((d) => d.querySelector('h2').textContent).join();
+const pick = (id, text) => { const el = document.getElementById(id); el.value = [...el.options].find((o) => o.textContent === text).value; el.dispatchEvent(new Event('change')); };
+await closed();
+check([...document.getElementById('type').options].map((o) => o.textContent).join() === 'All types,Router,Access point,Switch', 'the types');
+pick('type', 'Access point'); await until('access points', () => names() === 'Branch,Reception');
+pick('type', 'Switch'); await until('switches', () => names() === 'Pool house');
+pick('type', 'All types'); await until('all', () => all('.device').length === 5);
+
+//# 01e3-equal-names
+await click('Add device');
+await until('form', top);
+set('Device type', 'ap'); set('Device name', 'branch'); set('Client', 'Example Garage'); set('Location', 'Town'); set('IP address', '127.0.0.1'); set('Port', '2'); set('Router username', 'x'); set('Password', 'y');
+await click('Save', top);
+await click('Save anyway', top);
+await closed();
+
+//# 01e4-equal-names-filter
+const pick = (id, text) => { const el = document.getElementById(id); el.value = [...el.options].find((o) => o.textContent === text).value; el.dispatchEvent(new Event('change')); };
+const options = () => [...document.getElementById('device').options].map((o) => o.textContent);
+await until('six', () => all('.device').length === 6);
+check(options().join() === 'All devices,Office,Branch (2),Workshop,Reception,Pool house', 'equal names once: ' + options());
+pick('device', 'Branch (2)');
+await until('both', () => all('.device').length === 2);
+check(document.getElementById('selected').textContent.includes('Branch (2)') && document.getElementById('device').selectedOptions[0].textContent === 'Branch (2)', 'the group is shown');
+await go('#/interfaces', 'lte1');
+check(!document.querySelector('tbody').textContent.includes('Office'), 'the group is also the choice on the other pages');
+await go('#/overview?device=demo2', 'Router name');
+await until('one of them', () => document.getElementById('device').selectedOptions[0].textContent === 'Branch, Example Bakery, Harbour');
+pick('device', 'All devices');
+await until('all six', () => all('.device').length === 6);
+await click('Remove', () => all('.device').find((d) => d.querySelector('h2').textContent === 'branch'));
+await click('Remove device', top);
+await closed();
+
+//# 01e5-fold-menu
+await until('five', () => all('.device').length === 5);
+const aside = document.querySelector('aside');
+const fold = document.getElementById('fold');
+const wide = aside.offsetWidth;
+check(fold.getBoundingClientRect().bottom > innerHeight - 20 && fold.getBoundingClientRect().bottom <= innerHeight, 'the button is at the bottom');
+fold.click();
+check(aside.offsetWidth <= 56 && aside.offsetWidth < wide && all('#nav a svg').every((i) => i.getBoundingClientRect().width > 10), 'only icons: ' + aside.offsetWidth);
+check(!all('#nav .grow').some((x) => x.checkVisibility()) && document.querySelector('#nav a[data-key=dhcp]').title === 'DHCP', 'names as tooltips');
+await go('#/dhcp', 'lan-pool');
+check(aside.offsetWidth <= 56 && localStorage.getItem('menu') === 'folded', 'stays folded');
+
+//# 01e6-unfold-menu
+document.getElementById('fold').click();
+check(document.querySelector('aside').offsetWidth > 150 && all('#nav .grow').every((x) => x.checkVisibility()), 'open again');
+check(document.querySelector('#nav').scrollHeight <= document.querySelector('#nav').clientHeight, 'the whole menu fits a window of 900 pixels');
+
 //# 01f-clients
+await go('#/overview', 'Branch');
+await click('List');
 await click('Rename client Example Garage');
 set('Client name', 'Example Mill');
 await click('Save', top);
@@ -198,6 +262,8 @@ await until('renamed', () => document.body.textContent.includes('Example Mill'))
 await click('Remove client Example Hotel');
 check(top().textContent.includes('Reception, Pool house') && top().textContent.includes('Nothing changes on the routers'), 'says what will happen');
 await click('Cancel', top);
+await closed();
+await click('Large');
 
 //# 02-interfaces
 await go('#/interfaces', 'vlan30');
@@ -265,6 +331,8 @@ await click('Review change', top);
 await until('confirm', () => all('dialog').length === 2);
 check(/192\.168\.10\.100-192\.168\.10\.199.*192\.168\.10\.50-192\.168\.10\.199/.test(top().textContent), 'old and new');
 
+check(top().querySelector('.tunnel')?.textContent.includes('Office is reached through WireGuard') && top().textContent.includes('addresses of the tunnel network'), 'warning for a router behind WireGuard');
+
 //# 08-pool-saved
 await click('Apply on Office', top);
 await closed();
@@ -298,10 +366,32 @@ await go('#/firewall', 'Guests stay out');
 //# 13-firewall-moved
 await go('#/firewall?device=demo1', 'Guests stay out');
 await until('one device', () => all('tbody tr:not([hidden])').length === 7);
+check(all('tbody tr')[2].offsetHeight <= 30 && all('tbody tr')[0].offsetHeight <= 44, 'compact rows: ' + all('tbody tr').map((r) => r.offsetHeight));
 await click('Move up', () => all('tbody tr')[2]);
 await click('Move on Office', top);
 await closed();
 await until('moved', () => all('tbody tr')[1].textContent.includes('Ping'));
+
+//# 13b-address-lists
+check(all('[role=tab]').map((t) => t.textContent).length === 2, 'two tabs');
+await click('Address lists');
+await row('203.0.113.200');
+await click('Add address list entry');
+await until('form', top);
+set('List', 'admins'); set('Address', '192.0.2.77'); set('Comment', 'New admin');
+await click('Review change', top);
+await until('confirm', () => top().textContent.includes('Rules that use this list'));
+await click('Apply on Office', top);
+await closed();
+await click('Remove', () => all('tbody tr').find((r) => r.textContent.includes('192.0.2.77')));
+await click('Remove from Office', top);
+await closed();
+await until('gone', () => !document.querySelector('tbody').textContent.includes('192.0.2.77'));
+check(!btn('Remove', all('tbody tr').find((r) => r.textContent.includes('dynamic'))), 'dynamic entries stay');
+
+//# 13c-filter-rules
+await click('Filter rules');
+await until('rules', () => all('tbody tr:not([hidden])').length === 7);
 
 //# 14-rule-form
 await click('Edit', () => all('tbody tr')[5]);
@@ -354,13 +444,26 @@ await click('Download', () => all('tbody tr')[1]);
 await until('downloaded', () => document.getElementById('toasts').textContent.includes('Downloaded daily.backup'));
 await sleep(1000);
 
+//# 21b-file-delete
+const folder = await row('skins');
+check(!btn('Remove', folder), 'no delete button for folders');
+await click('Remove', () => all('tbody tr').find((r) => r.textContent.includes('Office') && r.textContent.includes('notes.txt')));
+await until('question', () => top()?.textContent.includes('This cannot be undone'));
+
+//# 21c-file-deleted
+await click('Remove from Office', top);
+await closed();
+await until('gone', () => all('tbody tr').length && !all('tbody tr').some((r) => r.textContent.includes('Office') && r.textContent.includes('notes.txt')));
+check(all('tbody tr').some((r) => r.textContent.includes('Branch') && r.textContent.includes('notes.txt')), 'only on that router');
+
 //# 22-offline-device-form
 await go("#/overview", "Office");
 await click("Add device");
 await until("form", top);
 const labels = [...(field("Connection label").list?.options ?? [])].map((o) => o.value);
 check(labels.slice(0, 4).join() === 'WireGuard,Public IP or Cloud address,LAN,Back To Home' && !labels.includes('Public IP'), `connection label suggestions: ${labels.join(' | ')}`);
-set("Device name", "Garage"); set("Client", "New Client"); set("Location", "Yard"); set("IP address", "127.0.0.1"); set("Port", "1"); set("Router username", "x"); set("Password", "y");
+check([...field("Device type").options].map((o) => o.textContent).join() === "Router,Access point,Switch", "device types");
+set("Device type", "switch"); set("Device name", "Garage"); set("Client", "New Client"); set("Location", "Yard"); set("IP address", "127.0.0.1"); set("Port", "1"); set("Router username", "x"); set("Password", "y");
 await click("Save", top);
 await until("offline error", () => top().textContent.includes("Cannot connect to"));
 
@@ -370,7 +473,9 @@ await closed();
 await until('six cards', () => all('.device').length === 6);
 await until('answers', () => all('.meter').length === 12 && all('.device.offline').length === 2);
 check(document.getElementById('view').textContent.includes('4 of 6 online'), 'count');
-check(document.body.textContent.includes('New Client'), 'its own group');
+check(document.body.textContent.includes('New Client'), 'its client');
+const garage = all('.device').find((d) => d.querySelector('h2').textContent === 'Garage');
+check(garage.textContent.includes('TypeSwitch') && btn('Restart', garage).disabled && btn('Shutdown', garage).disabled, 'type on the card, no restart while it does not answer');
 
 //# 24-certificate
 await go('#/addresses', 'Garage');
@@ -382,6 +487,22 @@ const port = field('Port').value;
 set('Port', port);
 await click('Test connection', top);
 await until('fingerprint', () => top().textContent.includes('Is this your router?'));
+
+//# 24-0-restart
+all('dialog').forEach((d) => d.close());
+const card = (n) => all('.device').find((d) => d.querySelector('h2').textContent === n);
+await click('Shutdown', () => card('Reception'));
+await until('question', () => top()?.textContent.includes('cannot be switched on again from here'));
+await click('Cancel', top);
+await closed();
+await click('Restart', () => card('Reception'));
+await until('question', () => top()?.textContent.includes('Restart Reception?'));
+
+//# 24-1-restarted
+await click('Restart Reception', top);
+await closed();
+await until('said', () => document.getElementById('toasts').textContent.includes('Reception restarts'));
+for (let i = 0; i < 4 && !all('.device').find((d) => d.querySelector('h2').textContent === 'Reception').classList.contains('online'); i++) await sleep(4000);
 
 //# 24a-enable-api-ssl
 all('dialog').forEach((d) => d.close());
@@ -422,6 +543,18 @@ await click("BACKUP", () => line("Workshop"));
 await sleep(500);
 for (let i = 0; i < 2 && !said("Workshop").querySelector(".badge"); i++) await sleep(5000);
 check(/only on the router|RouterOS 7.13|on this server/.test(said("Workshop").textContent), "old router says where the file is");
+
+//# 24b0-backup-remove
+all('dialog').forEach((d) => d.close());
+const files = () => all('#saved tbody tr');
+const n = files().length;
+const name = files()[0].cells[4].textContent;
+check(files()[0].lastElementChild.querySelectorAll('button').length === 2, 'Download and Remove');
+await click(`Remove ${name}`);
+await until('question', () => top()?.textContent.includes(name));
+await click('Remove backup', top);
+await closed();
+await until('one less', () => files().length === n - 1 && !document.getElementById('saved').textContent.includes(name));
 
 //# 24c-install
 all("dialog").forEach((d) => d.close());
@@ -509,7 +642,7 @@ const pick = (name, value) => document.querySelector(`input[name=${name}][value=
 const shown = (text) => all('label').find((l) => l.textContent.trim() === text)?.checkVisibility();
 check(!shown('DNS name') && shown('HTTPS port') && !shown('Cloudflare API token') && !shown('Certificate (PEM)'), 'own certificate: only the port');
 pick('mode', 'upload');
-check(shown('DNS name') && shown('Certificate (PEM)') && shown('Private key (PEM)'), 'upload fields');
+check(shown('DNS name') && shown('Certificate (PEM)') && shown('Private key (PEM)') && shown('Intermediate certificates (PEM), optional') && btn('Upload and use this certificate') && document.getElementById('view').textContent.includes('Upload your own certificate'), 'upload fields');
 pick('mode', 'letsencrypt');
 check(!shown('Certificate (PEM)') && shown('Port on this server for the check') && !shown('Cloudflare API token'), 'HTTP check fields');
 document.querySelector('#view input[type=text], #view .field input').value = 'routers.example.com';
@@ -562,7 +695,7 @@ check(added.textContent.includes('Read') && added.textContent.includes(`4 of ${r
 await go('#/about', 'What is new');
 const aboutText = document.getElementById('view').textContent;
 check(document.querySelector('#nav a[aria-current]').getBoundingClientRect().bottom <= innerHeight, 'the open entry is in view');
-for (const x of ['MikroTik Web Overseer', '0.8.0', 'Bad row id', 'Urajmal', 'The demo cannot be updated', 'shows the Cloud address', 'MIT License', 'github.com/Urajmal/mt-web-overseer', '/usr/share/doc/mt-web/copyright', 'first public release']) check(aboutText.includes(x), x);
+for (const x of ['MikroTik Web Overseer', '0.9.0', 'Bad row id', 'Urajmal', 'The demo cannot be updated', 'new tab Address lists', 'MIT License', 'github.com/Urajmal/mt-web-overseer', '/usr/share/doc/mt-web/copyright', 'first public release']) check(aboutText.includes(x), x);
 
 //# 26g-read-login
 await click('Log out');
@@ -611,12 +744,14 @@ await go('#/overview', 'Branch');
 await until('answers', () => all('.meter').length === 12);
 await click('Small');
 await until('small', () => all('.device.small').length === routerCount());
+const same = (cards) => new Set(cards.map((d) => { const b = d.getBoundingClientRect(); return `${Math.round(b.width)}x${Math.round(b.height)}`; }));
+check(same(all('.device')).size === 1, 'the same size, also in the last row: ' + [...same(all('.device'))].join());
 check(all('.meter').length === 0 && !all('dt').some((x) => x.textContent === 'Model'), 'small: no meters, no model');
 check(all('.device.small')[0].textContent.includes('RouterOS') && all('.device.small')[0].textContent.includes('Uptime'), 'small: version and uptime');
 // The cards fill the window: Example Bakery (2) and the next client share the first row.
 const tops = all('.device.small').slice(0, 4).map((d) => Math.round(d.getBoundingClientRect().top));
 check(new Set(tops.slice(0, 3)).size === 1, 'cards of several clients share a row when there is room: ' + tops);
-check(all('.device').every((d) => { const a = d.querySelector('.card-actions'); return a && new Set([...a.querySelectorAll('button')].map((b) => Math.round(b.getBoundingClientRect().top))).size === 1; }), 'the buttons of each card on one row');
+check(all('.device').every((d) => { const a = d.querySelector('.card-actions'); return a && a.scrollWidth <= a.clientWidth && new Set([...a.querySelectorAll('button')].map((b) => Math.round(b.getBoundingClientRect().top + b.offsetHeight / 2))).size === 1; }), 'the buttons of each card on one row');
 
 //# 26n-medium
 await click('Medium');
@@ -636,11 +771,17 @@ document.querySelector('input[type=search]').dispatchEvent(new Event('input'));
 check(localStorage.getItem('cards') === 'list', 'the choice is saved in the browser');
 // The columns have the same widths in the tables of all clients.
 const edges = all('table.router-list').map((tb) => [...tb.querySelectorAll('thead th')].map((th) => Math.round(th.getBoundingClientRect().left)).join());
+check(all('.scroll').every((x) => x.scrollWidth <= x.clientWidth), 'the list fits a window of 1440 pixels');
+const cut = all('table.router-list td:not(.tools)').filter((td) => td.scrollWidth > td.clientWidth).map((td) => td.textContent);
+check(!cut.length, 'nothing in the list is cut off: ' + cut.join(' | '));
 check(edges.length > 1 && new Set(edges).size === 1, 'same column widths in every client: ' + edges.join(' | '));
 check(all('table.router-list tbody tr').every((r) => !/WireGuard|available|up to date/.test(r.textContent)), 'list: no label and no update state');
 await go('#/log', 'device added');
 await go('#/overview', 'Branch');
 await until('remembered', () => all('table.router-list tbody tr').length === routerCount());
+await sleep(800);
+
+//# 26o2-large-again
 await click('Large');
 await until('large again', () => all('.device.large').length === routerCount() && all('.meter').length === 12);
 
@@ -674,6 +815,7 @@ document.getElementById('import-key').value = window.shownKey;
 await click('Check the file');
 await until('list', () => all('#import-list tbody tr').length === routerCount());
 check(all('#import-list tbody tr').every((r) => r.textContent.includes('replaces')), 'all routers are here already');
+check(!/\bfalse\b/.test(document.getElementById('view').textContent), 'no stray text');
 
 //# 26s-imported
 await click(`Import ${routerCount()} routers`);

@@ -88,3 +88,26 @@ The message on the page says what Let's Encrypt saw.
 | `no right to use ports below 1024` | The service file is older than 0.4.0. Install the package again |
 | `Cloudflare refused the request` | The token is wrong, or lacks DNS > Edit for this domain |
 | `too many certificates`, `rateLimited` | Wait until the time in the message. Use the test system for trying |
+
+## Instead: upload your own certificate
+
+If you already have a certificate from your company or another provider, Let's Encrypt is not needed.
+
+1. Open **Webpage certificate** and choose **Upload your own certificate**.
+2. Type the **DNS name** the certificate is made for, for example `routers.example.com`.
+3. Choose the files, all in PEM format:
+   - **Certificate (PEM)**, often `fullchain.pem` or `your-name.crt`.
+   - **Private key (PEM)**, not encrypted, often `privkey.pem` or `your-name.key`.
+   - **Intermediate certificates (PEM), optional**: only if your provider gave them as a separate file, often `ca-bundle.crt`.
+4. Click **Upload and use this certificate**.
+
+The page checks that the key belongs to the certificate, and changes nothing if it does not. The certificate is used for the DNS name; the IP address keeps the server's own certificate. It is not renewed by itself: upload the new one before the old one expires.
+
+From a `.pfx` or `.p12` file, OpenSSL makes the PEM files:
+
+```
+openssl pkcs12 -in FILE.pfx -nokeys -out cert.pem
+openssl pkcs12 -in FILE.pfx -nocerts -nodes -out key.pem
+```
+
+Delete `key.pem` from your PC afterwards.

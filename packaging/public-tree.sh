@@ -43,7 +43,7 @@ if [ -n "$parent" ] && [ "$(git rev-parse "$parent^{tree}")" = "$tree" ]; then
 fi
 message="MikroTik Web Overseer $version
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>"
 export GIT_AUTHOR_NAME=Urajmal GIT_AUTHOR_EMAIL=81016616+Urajmal@users.noreply.github.com
 export GIT_COMMITTER_NAME=Urajmal GIT_COMMITTER_EMAIL=81016616+Urajmal@users.noreply.github.com
 commit=$(git commit-tree "$tree" ${parent:+-p "$parent"} -m "$message")

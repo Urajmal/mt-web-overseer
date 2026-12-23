@@ -23,6 +23,7 @@ const ICONS = {
   plus: 'M12 5v14M5 12h14', edit: 'M4 20h4L19 9l-4-4L4 16zM13 7l4 4', trash: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5',
   up: 'M12 19V5M6 11l6-6 6 6', down: 'M12 5v14M6 13l6 6 6-6', power: 'M12 3v8M6.500 6.500a8 8 0 1 0 11 0',
   play: 'M7 4l12 8-12 8z', lock: 'M6 11h12v9H6zM8.500 11V8a3.500 3.500 0 0 1 7 0v3', get: 'M12 4v11M7 11l5 5 5-5M5 20h14',
+  restart: 'M4 11a8 8 0 1 1 2 6M4 5v6h6', fold: 'M15 6l-6 6 6 6M20 4v16', unfold: 'M9 6l6 6-6 6M4 4v16',
   reload: 'M20 11a8 8 0 1 0-2 6M20 5v6h-6', sun: 'M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.500 1.500M17.500 17.500L19 19M5 19l1.500-1.500M17.500 6.500L19 5',
   moon: 'M20 14.500A8.500 8.500 0 0 1 9.500 4 8.500 8.500 0 1 0 20 14.500z', gear: 'M4 7h10M18 7h2M4 17h2M10 17h10M16 9.500a2.500 2.500 0 1 0 0-5 2.500 2.500 0 0 0 0 5zM8 19.500a2.500 2.500 0 1 0 0-5 2.500 2.500 0 0 0 0 5z',
   wifi: 'M2 9a15 15 0 0 1 20 0M5 12.500a10.500 10.500 0 0 1 14 0M8.500 16a5.500 5.500 0 0 1 7 0M12 19.500v.01',
@@ -37,12 +38,12 @@ const NAMES = {
   'last-started': 'Last started', 'run-count': 'Runs', 'next-run': 'Next run', packets: 'Packets', bytes: 'Traffic',
   band: 'Band', width: 'Width', mode: 'Mode', authentication: 'Authentication', 'master-interface': 'Virtual, on', 'current-operator': 'Operator', 'access-technology': 'Technology',
   'primary-band': 'Band', 'session-uptime': 'Connected for', rssi: 'RSSI', rsrp: 'RSRP', rsrq: 'RSRQ', sinr: 'SINR', ri: 'RI', problem: 'Problem',
-  'current-tagged': 'Tagged now', 'current-untagged': 'Untagged now',
+  timeout: 'Expires in', 'current-tagged': 'Tagged now', 'current-untagged': 'Untagged now',
 };
 const NUMERIC = new Set(['packets', 'bytes', 'size', 'run-count', 'pvid', 'vlan-id', 'mtu']);
 const TIGHT = new Set(['mac-address', 'address', 'since', 'last-started', 'next-run', 'last-modified', 'creation-time', 'interval', 'name']);
 
-const state = { full: false, admin: false, size: localStorage.getItem('cards') || 'large', user: '', sections: [], clients: [], devices: [], tab: {}, filter: '', traffic: new Map(), polled: {}, v6: new Set(), picked: new Set(), client: '', place: '' };
+const state = { full: false, admin: false, size: localStorage.getItem('cards') || 'large', user: '', sections: [], clients: [], devices: [], tab: {}, filter: '', traffic: new Map(), polled: {}, v6: new Set(), picked: new Set(), client: '', place: '', type: '', same: '' };
 let visit = 0; // grows with every navigation, so late answers for an old view are dropped
 
 // ---- small helpers ----
@@ -109,6 +110,10 @@ const chosen = () => {
   const id = new URLSearchParams(location.hash.split('?')[1]).get('device');
   return state.devices.some((d) => d.id === id) ? id : 'all';
 };
+/** The device types, as the server knows them. */
+const TYPES = { router: 'Router', ap: 'Access point', switch: 'Switch' };
+/** Routers with equal names are one entry in the device filter. */
+const sameKey = (d) => d.name.trim().toLowerCase();
 const link = (sec, device) => `#/${sec}${device === 'all' ? '' : `?device=${encodeURIComponent(device)}`}`;
 const label = (t, name) => t.fields.find((f) => f.name === name)?.label ?? NAMES[name] ?? name;
 const units = (n, base, names) => {
@@ -122,6 +127,41 @@ const rowTitle = (t, r) => r.name || r.comment || r.address || r.host || r['vlan
 
 const plainWarning = (d) => banner('warn', h('strong', null, /wire\s*guard|vpn|tunnel/i.test(d.label) ? 'This connection is encrypted only by the tunnel.' : 'This connection is not encrypted.'),
   ' The router password and all data are sent as plain text.');
+
+/** Whether this page reaches the router through a WireGuard tunnel, as its connection label says. */
+const throughTunnel = (d) => /wire\s*guard/i.test(d?.label ?? '');
+/** Why a change in this table can end the tunnel, or this page's way through it. Other tables get a general sentence. */
+const TUNNEL_RISK = {
+  interface: 'Disabling or renaming the wrong interface ends the tunnel.',
+  address: 'The tunnel needs its own address and the address of the uplink. Without them the router is no longer reached.',
+  bridge: 'A change of the bridge can cut the uplink that carries the tunnel.', 'bridge-port': 'Moving the uplink port into or out of a bridge ends the tunnel.',
+  vlan: 'If the uplink runs over this VLAN, the tunnel ends.', 'bridge-vlan': 'If the uplink runs over this VLAN, the tunnel ends.',
+  wifi: 'If the uplink runs over WiFi, the tunnel ends.',
+  pool: 'Do not hand out addresses of the tunnel network: two devices with the same address cut the connection.',
+  'dhcp-server': 'Do not run a DHCP server on the WireGuard interface or on the uplink.',
+  'dhcp-network': 'A network that overlaps with the tunnel network sends the traffic of this page the wrong way.',
+  'dhcp-lease': 'Do not give a device an address of the tunnel network.',
+  dns: 'If the WireGuard endpoint is a DNS name, the router needs working DNS servers to find it again.',
+  filter: 'A rule that drops the WireGuard port or the tunnel network ends the connection.',
+  'address-list': 'Rules that use this list may let the tunnel network in, or keep it out.',
+  forward: 'A forward of the WireGuard port to another device ends the tunnel.',
+};
+const isTunnel = (row, values) => row?.type === 'wg' || /wireguard/i.test(row?.type ?? '')
+  || [row?.name, row?.interface, values?.interface, values?.['in-interface']].some((v) => /^(wg|wireguard)/i.test(v ?? ''));
+
+/** The warning before a change on a router that is reached through WireGuard, or of a WireGuard interface itself. */
+function tunnelWarning(t, device, row, values) {
+  const d = state.devices.find((x) => x.id === device);
+  const via = throughTunnel(d);
+  const wg = isTunnel(row, values);
+  if (!d || t.key === 'file' || (!via && !wg)) return null;
+  const hub = state.updates?.hub === d.id && ' It is the WireGuard hub: the routers behind it are cut off too.';
+  const el = banner('warn', h('strong', null, wg ? 'This belongs to WireGuard. ' : `${d.name} is reached through WireGuard. `),
+    wg && 'A mistake here ends the tunnel for everything behind it. ', via && (TUNNEL_RISK[t.key] ?? 'If the tunnel ends, this page cannot reach the router any more.'), hub,
+    h('p', null, 'If the connection is lost, it can only be repaired at the router itself or over another way in.'));
+  el.classList.add('tunnel');
+  return el;
+}
 
 // ---- values in tables ----
 
@@ -159,7 +199,7 @@ const busy = async (btn, work) => {
 };
 
 /** Shows what will change on which device, and sends it only after a click. Resolves to true when done. */
-function confirmChange({ t, device, title, lines, warn, verb, danger, send }) {
+function confirmChange({ t, device, title, lines, warn, verb, danger, row, values, send }) {
   return new Promise((resolve) => {
     let done = false;
     const el = dialog(title, (body, foot, close) => {
@@ -170,6 +210,7 @@ function confirmChange({ t, device, title, lines, warn, verb, danger, send }) {
           h('thead', null, h('tr', null, h('th', null, 'Setting'), h('th', null, 'Now'), h('th', null, 'New'))),
           h('tbody', null, lines.map(([k, a, b]) => h('tr', null, h('td', null, k), h('td', { class: 'old' }, a || '(empty)'), h('td', { class: 'new' }, b || '(empty)'))))),
         warn && banner('warn', warn),
+        t.key && tunnelWarning(t, device, row, values),
         t.danger && banner('warn', 'A mistake here can cut off your access to this router, and there is no automatic undo. For risky work use WinBox with Safe Mode.'),
         problem,
       ].filter(Boolean));
@@ -203,7 +244,7 @@ function control(f, value) {
   const help = f.help && h('small', null, f.help);
   const name = h('label', { htmlFor: id }, f.label, f.required && h('span', { class: 'muted' }, ' *'));
   const options = h('datalist', { id: `${id}-list` }, (f.suggest ?? []).map((v) => h('option', { value: v })));
-  const suggest = (values) => options.replaceChildren(...values.map((v) => h('option', { value: v })));
+  const suggest = (values) => options.replaceChildren(...[...new Set(values)].map((v) => h('option', { value: v })));
   if (f.type === 'bool') {
     const input = h('input', { type: 'checkbox', class: 'switch', id, checked: value === 'true' });
     return { el: h('div', { class: 'field check' }, input, name, help), read: () => String(input.checked), suggest };
@@ -290,7 +331,7 @@ function openForm(t, device, row) {
       }
       if (row && !Object.keys(values).length) return problem.append(errorBanner({ error: 'Nothing was changed' }));
       const ok = await confirmChange({
-        t, device, title: row ? 'Apply this change?' : `Add this ${noun}?`, verb: `Apply on ${deviceName(device)}`,
+        t, device, row, values, title: row ? 'Apply this change?' : `Add this ${noun}?`, verb: `Apply on ${deviceName(device)}`,
         lines: Object.entries(values).map(([k, v]) => [label(t, k), row?.[k], v]),
         send: () => api('POST', `rows/${t.key}/${row ? 'edit' : 'add'}`, { device, id: row?.['.id'], original: row, values }),
       });
@@ -305,7 +346,7 @@ function openForm(t, device, row) {
 }
 
 async function rowChange(t, device, row, op, extra, options) {
-  const ok = await confirmChange({ t, device, ...options, send: () => api('POST', `rows/${t.key}/${op}`, { device, id: row['.id'], original: row, ...extra }) });
+  const ok = await confirmChange({ t, device, row, ...options, send: () => api('POST', `rows/${t.key}/${op}`, { device, id: row['.id'], original: row, ...extra }) });
   if (!ok) return;
   toast(`${options.done} on ${deviceName(device)}`);
   render();
@@ -378,10 +419,10 @@ function tools(t, device, row, rows) {
     })));
   }
   if (can('edit')) out.push(iconButton('Edit', 'edit', () => openForm(t, device, row)));
-  if (can('remove')) {
+  if (can('remove') && !(t.download && ['directory', 'disk'].includes(row.type))) {
     out.push(iconButton('Remove', 'trash', () => rowChange(t, device, row, 'remove', {}, {
       title: `Remove ${what}?`, verb: `Remove from ${deviceName(device)}`, danger: true, done: 'Removed',
-      warn: h('span', null, t.columns.filter((c) => row[c] && !NUMERIC.has(c)).map((c) => `${label(t, c)}: ${row[c]}`).join(', ')),
+      warn: h('span', null, t.download && 'The file is deleted on the router. This cannot be undone. ', t.columns.filter((c) => row[c] && !NUMERIC.has(c)).map((c) => `${label(t, c)}: ${row[c]}`).join(', ')),
     }), 'del'));
   }
   return out;
@@ -512,7 +553,9 @@ async function repeat(ms, work) {
 }
 
 /** The devices this view is about. */
-const passes = (d) => (!state.client || d.client === state.client) && (!state.place || d.location === state.place);
+const inGroup = (d) => (!state.client || d.client === state.client) && (!state.place || d.location === state.place) && (!state.type || d.type === state.type);
+const passes = (d) => inGroup(d) && (!state.same || sameKey(d) === state.same);
+const filtered = () => !!(state.client || state.place || state.type || state.same);
 const inView = () => (chosen() === 'all' ? state.devices.filter(passes) : state.devices.filter((d) => d.id === chosen()));
 /** Asks one device, so that a slow or offline one never holds up the others. Errors become a result too. */
 const ask = (path, device) => api('GET', `${path}?device=${encodeURIComponent(device)}`).then((v) => v.results[0]).catch((e) => ({ ...e, device }));
@@ -699,8 +742,7 @@ function testDevices(devices) {
   });
 }
 
-/** One big block. `c` is what the server knows about the router, `now` its clock. */
-/** One router. `size`: small, medium or large; the page of one router always shows everything. */
+/** One router. `c` is what the server knows about it, `now` the clock of the server. `size`: small, medium or large; the page of one router always shows everything. */
 function deviceCard(d, c, now, full, size = 'large') {
   const big = full || size === 'large';
   const mid = big || size === 'medium';
@@ -715,13 +757,13 @@ function deviceCard(d, c, now, full, size = 'large') {
     mid && cloud && ['Public IP', cloud.ip || (cloud.ddns ? 'not yet' : 'unknown')], how === 'online' && ['Uptime', shortTime(r.uptime)],
     big && how === 'online' && ['Temperature', r.temperature && `${r.temperature} °C`], how !== 'online' && how !== 'waiting' && ['Last seen', seen],
     mid && ['Last backup', c && (c.backup ? when(c.backup) : 'none on this server')],
-    big && ['Router name', r.name], big && ['Address', `${d.host}:${d.port}`], big && ['Protocol', PROTOCOLS[d.proto][0]]];
+    big && ['Type', TYPES[d.type]], big && ['Router name', r.name], big && ['Address', `${d.host}:${d.port}`], big && ['Protocol', PROTOCOLS[d.proto][0]]];
   return [
     h('div', { class: 'top' },
       !full && h('input', { type: 'checkbox', class: 'pick-one', 'aria-label': `Select ${d.name}`, checked: state.picked.has(d.id),
         onchange: (e) => { state.picked[e.target.checked ? 'add' : 'delete'](d.id); state.onPick?.(); } }),
-      h('div', { class: 'names' }, h('h2', null, full ? d.name : h('a', { class: 'open', href: link('overview', d.id) }, d.name)),
-        h('div', { class: 'muted' }, [clientName(d), d.location].filter(Boolean).join(' · '))),
+      h('div', { class: 'names' }, h('h2', { title: d.name }, full ? d.name : h('a', { class: 'open', href: link('overview', d.id) }, d.name)),
+        h('div', { class: 'muted of', title: [clientName(d), d.location].filter(Boolean).join(' · ') }, [clientName(d), d.location].filter(Boolean).join(' · '))),
       h('div', { class: 'grow' }),
       how === 'waiting' ? badge('checking…') : how === 'online' ? badge('online', 'good', 'check') : badge(how, 'bad', 'close')),
     h('div', { class: 'chips' },
@@ -734,7 +776,7 @@ function deviceCard(d, c, now, full, size = 'large') {
       big && r.memory?.[1] && meter('Memory', ...use(r.memory)),
       big && r.disk?.[1] && meter('Disk', ...use(r.disk)),
     ],
-    c?.error && (full ? errorBanner(c.error) : h('p', { class: 'why' }, c.error.error)),
+    c?.error && (full ? errorBanner(c.error) : h('p', { class: 'why', title: c.error.error }, c.error.error)),
     full ? h('div', { class: 'actions' },
       button('Connect', 'plug', (e) => connect(d, e.currentTarget), 'small'),
       !state.full ? button('Copy address', 'copy', () => copyAddress(d), 'small') : [
@@ -742,16 +784,42 @@ function deviceCard(d, c, now, full, size = 'large') {
         certButton(d, r),
         how === 'online' && button('Rename router', 'edit', (e) => renameRouter(d, e.currentTarget), 'small'),
         button('Copy address', 'copy', () => copyAddress(d), 'small'), button('Device settings', 'gear', () => deviceForm(d), 'small'),
+        POWER.map(([action, title, ic]) => { const b = button(title, ic, () => powerDialog(d, action), 'small'); b.disabled = how !== 'online'; return b; }),
       ]) : cardActions(d, how, size),
   ];
 }
 
-/** The buttons of a card on the Overview, all in one row: Connect, Device settings, Copy address, Rename, Remove. */
+const POWER = [['restart', 'Restart', 'restart'], ['shutdown', 'Shutdown', 'power']];
+/** Restart and Shutdown as icons. A router that does not answer cannot take the command. */
+const powerButtons = (d, how) => POWER.map(([action, title, ic]) => iconButton(title, ic, () => powerDialog(d, action), action === 'shutdown' ? 'quiet-danger' : '', how !== 'online'));
+
+/** Restarts a router or switches it off, after a question. */
+function powerDialog(d, action) {
+  const off = action === 'shutdown';
+  dialog(off ? `Shut down ${d.name}?` : `Restart ${d.name}?`, (body, foot, close) => {
+    const problem = h('div');
+    body.append(...[h('p', null, 'On device ', h('strong', null, d.name), ` of ${clientName(d)}${d.location ? `, ${d.location}` : ''}.`),
+      off ? banner('warn', h('strong', null, 'It cannot be switched on again from here. '), 'Somebody has to unplug its power and plug it in again. Until then everything behind it has no network.')
+        : banner('warn', 'Everything behind it has no network until it is back, usually after one to three minutes.'),
+      state.updates?.hub === d.id && banner('warn', 'It is the WireGuard hub: the routers behind it cannot be reached while it is off.'), problem].filter(Boolean));
+    const go = button(off ? `Shut down ${d.name}` : `Restart ${d.name}`, off ? 'power' : 'restart', () => busy(go, async () => {
+      problem.replaceChildren();
+      try {
+        const r = await api('POST', `devices/${d.id}/power`, { action });
+        close();
+        toast(`${d.name} ${off ? 'is shutting down' : 'restarts'}${r.confirmed ? '' : '. It did not confirm the command, so check its state'}`);
+      } catch (e) { problem.replaceChildren(errorBanner(e)); }
+    }), off ? 'danger' : 'primary');
+    foot.append(button('Cancel', null, close), go);
+  });
+}
+
+/** The buttons of a card on the Overview, all in one row. Small cards have only icons. */
 function cardActions(d, how, size) {
   const one = (title, ic, go, kind) => iconButton(title, ic, go, kind);
   return h('div', { class: `actions card-actions ${size}` },
-    button('Connect', 'plug', (e) => connect(d, e.currentTarget), 'small'), h('div', { class: 'grow' }),
-    state.full && one('Device settings', 'gear', () => deviceForm(d)),
+    size === 'small' ? one('Connect', 'plug', (e) => connect(d, e.currentTarget)) : button('Connect', 'plug', (e) => connect(d, e.currentTarget), 'small'), h('div', { class: 'grow' }),
+    state.full && [powerButtons(d, how), one('Device settings', 'gear', () => deviceForm(d))],
     one('Copy address', 'copy', () => copyAddress(d)),
     state.full && how === 'online' && one('Rename', 'edit', (e) => renameRouter(d, e.currentTarget)),
     state.full && one('Remove', 'trash', () => removeDevice(d), 'quiet-danger'));
@@ -799,11 +867,11 @@ function deviceRow(d, c, now) {
     h('td', null, r.version ?? ''),
     h('td', null, r.model ?? ''),
     h('td', { class: 'mono' }, r.cloud?.ip ?? ''),
-    h('td', { class: 'mono' }, r.cloud?.name ?? ''),
+    h('td', { class: 'mono cloud' }, r.cloud?.name ?? ''),
     h('td', { class: 'num' }, how === 'online' && r.cpu !== undefined ? `${r.cpu} %` : ''),
     h('td', null, how === 'online' ? shortTime(r.uptime) : how === 'waiting' ? '' : ['seen ', seen]),
     h('td', null, c ? (c.backup ? when(c.backup) : 'none') : ''),
-    h('td', { class: 'tools' }, iconButton('Connect', 'plug', (e) => connect(d, e.currentTarget)), state.full && iconButton('Device settings', 'gear', () => deviceForm(d)),
+    h('td', { class: 'tools' }, iconButton('Connect', 'plug', (e) => connect(d, e.currentTarget)), state.full && powerButtons(d, how), state.full && iconButton('Device settings', 'gear', () => deviceForm(d)),
       iconButton('Copy address', 'copy', () => copyAddress(d)), state.full && how === 'online' && iconButton('Rename', 'edit', (e) => renameRouter(d, e.currentTarget)),
       state.full && iconButton('Remove', 'trash', () => removeDevice(d))),
   ];
@@ -812,6 +880,7 @@ const LIST_COLS = ['pick', 'name', 'place', 'state', 'os', 'model', 'ip', 'cloud
 const LIST_HEAD = ['', 'Router', 'Location', 'State', 'RouterOS', 'Model', 'Public IP', 'Cloud address', 'CPU', 'Uptime', 'Last backup', ''];
 const SIZES = [['small', 'Small', 'grid'], ['medium', 'Medium', 'grid'], ['large', 'Large', 'grid'], ['list', 'List', 'list']];
 
+/** The heading of a client in the list. Its Rename and Remove are only here, not above the cards. */
 function clientHeading(c, devices, count) {
   return h('div', { class: 'group' }, h('h2', null, c.name), count, h('div', { class: 'grow' }),
     state.admin && [iconButton(`Rename client ${c.name}`, 'edit', () => dialog(`Rename client ${c.name}`, (body, foot, close) => {
@@ -891,21 +960,22 @@ function overview(view, mine) {
     view.replaceChildren(h('div', { class: 'bar' }, h('a', { class: 'btn', href: '#/overview' }, 'All routers')),
       ...(d.encrypted ? [] : [plainWarning(d)]), slots.get(d.id),
       h('div', { class: 'tiles' }, [...pinnedSections(), ...state.sections.slice(1).filter((x) => x.key !== 'log' && !x.page && !PINNED.includes(x.key))]
-        .map((x) => h('a', { class: `card tile${PINNED.includes(x.key) ? ' pinned' : ''}`, href: link(x.key, d.id) }, icon(x.icon), x.title))));
+        .map((x) => h('a', { class: 'card tile', href: link(x.key, d.id) }, icon(x.icon), x.title))));
   } else {
     const count = h('strong');
     const none = h('p', { class: 'empty muted' }, 'No router matches the search and the filters.');
-    const groups = state.clients.map((c) => {
+    // The cards of all clients are in one grid, so that every card has the same size. Only the list has a heading per client.
+    const byClient = state.clients.flatMap((c) => devices.filter((d) => d.client === c.id));
+    const groups = !listed ? [] : state.clients.map((c) => {
       const own = devices.filter((d) => d.client === c.id);
       const n = h('span', { class: 'muted' });
-      const body = listed ? h('div', { class: 'card scroll' }, h('table', { class: 'router-list' }, h('colgroup', null, LIST_COLS.map((k) => h('col', { class: `c-${k}` }))), h('thead', null, h('tr', null, LIST_HEAD.map((x) => h('th', null, x)))), h('tbody', null, own.map((d) => slots.get(d.id)))))
-        : h('div', { class: `cards ${state.size}` }, own.map((d) => slots.get(d.id)));
+      const body = h('div', { class: 'card scroll' }, h('table', { class: 'router-list' }, h('colgroup', null, LIST_COLS.map((k) => h('col', { class: `c-${k}` }))), h('thead', null, h('tr', null, LIST_HEAD.map((x) => h('th', null, x)))), h('tbody', null, own.map((d) => slots.get(d.id)))));
       return { own, n, el: h('section', { class: 'client' }, clientHeading(c, state.devices.filter((d) => d.client === c.id), n), own.length ? body : '') };
     });
     const search = h('input', { type: 'search', placeholder: 'Search name, client, location, model', 'aria-label': 'Search routers', value: state.filter, oninput: () => { state.filter = search.value; after(); } });
     const matches = (d) => {
       const r = known.get(d.id)?.last;
-      const text = [d.name, clientName(d), d.location, d.label, d.host, r?.model, r?.version, r?.name, r?.cloud?.name, r?.cloud?.ip].join(' ').toLowerCase();
+      const text = [d.name, clientName(d), d.location, TYPES[d.type], d.label, d.host, r?.model, r?.version, r?.name, r?.cloud?.name, r?.cloud?.ip].join(' ').toLowerCase();
       return state.filter.toLowerCase().split(/\s+/).every((w) => text.includes(w));
     };
     const shown = () => devices.filter((d) => !slots.get(d.id).hidden);
@@ -916,10 +986,8 @@ function overview(view, mine) {
       for (const g of groups) {
         const list = g.own.filter((d) => !slots.get(d.id).hidden);
         // A client without any device stays visible, so that it can be renamed or removed.
-        g.el.hidden = !list.length && (g.own.length > 0 || state.filter !== '' || state.client !== '' || state.place !== '');
+        g.el.hidden = !list.length && (g.own.length > 0 || state.filter !== '' || filtered());
         g.n.textContent = `${g.own.length} ${g.own.length === 1 ? 'router' : 'routers'}`;
-        // How many cards this client wants in a row: clients share a row when the window has room (CSS .client-flow).
-        g.el.style.setProperty('--n', String(Math.max(1, list.length)));
       }
       none.hidden = shown().length > 0;
       count.textContent = `${shown().filter((d) => stateOf(known.get(d.id)) === 'online').length} of ${shown().length} online`;
@@ -937,7 +1005,7 @@ function overview(view, mine) {
         onclick: () => { state.size = k; localStorage.setItem('cards', k); render(); } }, icon(ic), title)));
     view.replaceChildren(h('div', { class: 'bar' }, search, count, h('div', { class: 'grow' }), sizes, test, state.full ? button('Add device', 'plus', () => deviceForm(), 'primary') : ''),
       notice,
-      ...(listed ? groups.map((g) => g.el) : [h('div', { class: `client-flow ${state.size}` }, groups.map((g) => g.el))]), none);
+      ...(listed ? groups.map((g) => g.el) : [h('div', { class: `cards ${state.size}` }, byClient.map((d) => slots.get(d.id)))]), none);
   }
   repeat(3000, refresh);
 }
@@ -1099,6 +1167,24 @@ const tickAll = (which) => button('Tick all', 'check', () => {
   for (const x of boxes) if (x.checked !== to) x.click();
 });
 
+/** Deletes one saved backup on this server after a question. The copy on the router stays. */
+function removeBackup(f, done) {
+  dialog('Remove this backup?', (body, foot, close) => {
+    const problem = h('div');
+    body.append(h('p', null, h('strong', null, f.name), ` of ${f['device-name']}, saved ${when(f.time).textContent ?? ''}.`),
+      banner('warn', 'It is deleted on this server, and this cannot be undone. A copy on the router stays there: delete it under Files.'), problem);
+    const go = button('Remove backup', 'trash', () => busy(go, async () => {
+      try {
+        await api('DELETE', `backups/${f.id}`);
+        close();
+        toast(`${f.name} removed`);
+        await done();
+      } catch (e) { problem.replaceChildren(errorBanner(e)); }
+    }), 'danger');
+    foot.append(button('Cancel', null, close), go);
+  });
+}
+
 async function updatesView(view, mine) {
   const devices = inView();
   const files = h('div');
@@ -1159,17 +1245,17 @@ async function updatesView(view, mine) {
     const v = await api('GET', 'backups');
     if (mine !== visit) return;
     v.files ??= [];
-    const shown = v.files.filter((f) => chosen() === f.device || (chosen() === 'all' && (devices.some((d) => d.id === f.device) || !state.devices.some((d) => d.id === f.device) && !state.client && !state.place)));
+    const shown = v.files.filter((f) => chosen() === f.device || (chosen() === 'all' && (devices.some((d) => d.id === f.device) || !state.devices.some((d) => d.id === f.device) && !filtered())));
     for (const [id, el] of age) {
       const last = v.files.find((f) => f.device === id);
       el.replaceChildren(last ? when(last.time) : h('span', { class: 'muted' }, 'none on this server'));
     }
     files.replaceChildren(
-      h('div', { class: 'bar' }, h('h2', null, 'Saved backups'), h('span', { class: 'muted' }, `All backups use ${bytes(String(v.bytes))} on this server, in ${v.folder}. They are never deleted from here.`)),
+      h('div', { class: 'bar' }, h('h2', null, 'Saved backups'), h('span', { class: 'muted' }, `All backups use ${bytes(String(v.bytes))} on this server, in ${v.folder}. Nothing is deleted by itself.`)),
       h('div', { class: 'card scroll' }, h('table', { id: 'saved' }, h('thead', null, h('tr', null, ['Device', 'Client', 'Saved', 'Kind', 'File', 'Size', ''].map((x) => h('th', null, x)))),
         h('tbody', null, shown.length ? shown.map((f) => h('tr', null, h('td', { class: 'tight' }, badge(deviceName(f.device) === f.device ? f['device-name'] : deviceName(f.device), 'accent')), h('td', null, f['client-name']),
           h('td', { class: 'tight' }, when(f.time)), h('td', null, f.kind === 'rsc' ? 'RSC' : 'BACKUP'), h('td', null, f.name), h('td', { class: 'num tight' }, bytes(String(f.size))),
-          h('td', { class: 'tight' }, state.full && iconButton(`Download ${f.name}`, 'get', (e) => saveBlob(`backups/${f.id}`, f.name, e.currentTarget)))))
+          h('td', { class: 'tools' }, state.full && [iconButton(`Download ${f.name}`, 'get', (e) => saveBlob(`backups/${f.id}`, f.name, e.currentTarget)), iconButton(`Remove ${f.name}`, 'trash', () => removeBackup(f, loadFiles), 'del')])))
           : h('tr', null, h('td', { class: 'empty', colSpan: 7 }, 'No backups on this server yet'))))));
   };
   const row = (d) => {
@@ -1271,7 +1357,8 @@ async function basicView(view, mine) {
     if (what[0] === 'cloud-name') return go();
     dialog(`Push to ${list.length} router${list.length === 1 ? '' : 's'}?`, (inner, foot, close) => {
       inner.append(h('p', null, h('strong', null, 'On these routers:')), h('ul', null, list.map((d) => h('li', null, h('strong', null, d.name), ` of ${clientName(d)}`))),
-        h('p', null, h('strong', null, 'This will be set:')), h('ul', null, what.map((w) => h('li', null, says[w]()))), ...what.filter((w) => warns[w]).map((w) => banner('warn', warns[w])));
+        h('p', null, h('strong', null, 'This will be set:')), h('ul', null, what.map((w) => h('li', null, says[w]()))), ...what.filter((w) => warns[w]).map((w) => banner('warn', warns[w])),
+        ...(list.some(throughTunnel) ? [banner('warn', h('strong', null, `Reached through WireGuard: ${list.filter(throughTunnel).map((d) => d.name).join(', ')}. `), 'If a setting ends the tunnel, this page cannot reach them any more.')] : []));
       foot.append(button('Cancel', null, close), button(list.length === 1 ? `Push to ${list[0].name}` : `Push to ${list.length} routers`, 'check', () => {
         close();
         go().then(() => { if (secret.value) { saved.password = true; secret.value = ''; } });
@@ -1342,12 +1429,13 @@ async function siteView(view, mine) {
     return { el: h('div', { class: 'field' }, h('label', { htmlFor: input.id }, label), input, h('small', null, help)), read: async () => (input.files[0] ? input.files[0].text() : '') };
   };
   const certFile = file('Certificate (PEM)', 'With the whole chain, often called fullchain.pem');
+  const chainFile = file('Intermediate certificates (PEM), optional', 'Only if your provider gave them as a separate file, often called ca-bundle.crt or chain.pem');
   const keyFile = file('Private key (PEM)', 'Not encrypted, often called privkey.pem');
   const staging = h('input', { type: 'checkbox', checked: now.staging });
   const terms = h('input', { type: 'checkbox', id: 'terms', checked: now.mode === 'letsencrypt' });
 
   const names = h('div', { class: 'fields' }, c.domain.el, c.port.el);
-  const uploadBox = h('div', { class: 'fields' }, certFile.el, keyFile.el);
+  const uploadBox = h('div', { class: 'fields' }, certFile.el, keyFile.el, chainFile.el);
   const httpBox = h('div', { class: 'stack' }, h('div', { class: 'fields' }, c.httpPort.el),
     banner('note', 'This server opens the port only while a certificate is being ordered, usually for less than a minute. The automatic renewal needs it too, about every two months. So leave port 80 forwarded in the router. Between the checks nothing answers there.'));
   const dnsBox = h('div', { class: 'stack' }, h('div', { class: 'fields' }, c.token.el), h('p', { class: 'muted' }, 'No port has to be open. A temporary TXT record is made at Cloudflare and deleted afterwards.'));
@@ -1362,7 +1450,7 @@ async function siteView(view, mine) {
     h('div', { class: 'choices', role: 'radiogroup', 'aria-label': 'Certificate' },
       radio('mode', 'plain', 'Only the server\'s own certificate', 'Browsers show a warning once', now.mode === 'plain'),
       radio('mode', 'letsencrypt', 'Let\'s Encrypt', 'Free, trusted by browsers, renewed automatically', now.mode === 'letsencrypt'),
-      radio('mode', 'upload', 'Upload a certificate', 'From your company or another provider', now.mode === 'upload')),
+      radio('mode', 'upload', 'Upload your own certificate', 'Certificate and key files from your company or another provider', now.mode === 'upload')),
     names, uploadBox, acmeBox);
   const state_ = h('div', { class: 'stack', id: 'site-state' });
   const problem = h('div');
@@ -1374,7 +1462,7 @@ async function siteView(view, mine) {
     acmeBox.hidden = mode !== 'letsencrypt';
     httpBox.hidden = value('check') !== 'http';
     dnsBox.hidden = value('check') !== 'dns';
-    save.lastChild.textContent = mode === 'letsencrypt' ? 'Save and get certificate' : 'Save';
+    save.lastChild.textContent = mode === 'letsencrypt' ? 'Save and get certificate' : mode === 'upload' ? 'Upload and use this certificate' : 'Save';
   };
   const show = () => {
     const x = now.cert;
@@ -1417,7 +1505,7 @@ async function siteView(view, mine) {
   const save = button('Save', 'check', () => act(save, async () => {
     const v = await api('POST', 'site', {
       mode: value('mode'), domain: c.domain.read(), port: Number(c.port.read()), check: value('check'), http_port: Number(c.httpPort.read()),
-      staging: staging.checked, terms: terms.checked, token: secret.value, cert: await certFile.read(), key: await keyFile.read(),
+      staging: staging.checked, terms: terms.checked, token: secret.value, cert: [await certFile.read(), await chainFile.read()].filter(Boolean).join('\n'), key: await keyFile.read(),
     });
     toast('Saved.');
     refreshWarning();
@@ -1656,7 +1744,7 @@ async function exportView(view, mine) {
         h('div', { class: 'card scroll' }, h('table', { id: 'import-list' }, h('thead', null, h('tr', null, ['Router', 'Client', 'Location', 'Address', 'Here'].map((x) => h('th', null, x)))),
           h('tbody', null, v.routers.map((r) => h('tr', null, h('td', null, h('strong', null, r.name)), h('td', null, r.client), h('td', null, r.location), h('td', { class: 'mono' }, `${r.host}:${r.port}`),
             h('td', null, r.replaces === 'new' ? badge('new', 'good') : badge(`replaces ${r.replaces}`, 'warn'))))))),
-        v.removed.length > 0 && banner('warn', h('strong', null, `Removed from this page: `), v.removed.join(', ')),
+        ...(v.removed.length ? [banner('warn', h('strong', null, 'Removed from this page: '), v.removed.join(', '))] : []),
         h('div', { class: 'bar' }, h('div', { class: 'grow' }), go));
     } catch (e) { problem.replaceChildren(errorBanner(e)); }
   }));
@@ -1917,7 +2005,7 @@ function logView(view, mine) {
   search.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(load, 250); });
   only.addEventListener('change', load);
   view.replaceChildren(h('div', { class: 'bar' }, search, h('label', { class: 'pick', htmlFor: only.id }, only, 'Only problems'), count, size.el), problem,
-    h('div', { class: 'card scroll' }, h('table', null, h('thead', null, h('tr', null, ['Time', 'User', 'Client', 'Device', 'Action', 'Details', 'Result'].map((x) => h('th', null, x)))), body)));
+    h('div', { class: 'card scroll' }, h('table', { class: 'log' }, h('thead', null, h('tr', null, ['Time', 'User', 'Client', 'Device', 'Action', 'Details', 'Result'].map((x) => h('th', null, x)))), body)));
   return load();
 }
 
@@ -1934,6 +2022,7 @@ function deviceForm(d) {
     const c = {
       name: control({ label: 'Device name', help: 'Empty uses the address' }, d?.name ?? ''),
       client: control({ label: 'Client', required: true, help: 'A new name adds a new client', suggest: state.clients.map((x) => x.name) }, d ? clientName(d) : ''),
+      type: control({ label: 'Device type', type: 'select', options: Object.keys(TYPES) }, d?.type ?? 'router'),
       location: control({ label: 'Location', suggest: used('location') }, d?.location ?? ''),
       label: control({ label: 'Connection label', suggest: [...new Set(['WireGuard', 'Public IP or Cloud address', 'LAN', 'Back To Home', ...used('label')])] }, d?.label ?? ''),
       proto: control({ label: 'Protocol', type: 'select', options: Object.keys(PROTOCOLS), help: 'RouterOS 6 needs API-SSL or API' }, d?.proto ?? 'https'),
@@ -1943,6 +2032,7 @@ function deviceForm(d) {
       password: control({ label: 'Password', help: d && 'Empty keeps the saved password' }, ''),
     };
     const input = (k) => c[k].el.querySelector('input,select');
+    for (const o of input('type').options) o.textContent = TYPES[o.value];
     for (const o of input('proto').options) o.textContent = PROTOCOLS[o.value][0];
     input('password').type = 'password';
     input('password').autocomplete = 'new-password';
@@ -2014,10 +2104,11 @@ function showLogin(kind) {
   document.querySelectorAll('dialog').forEach((d) => d.close());
   $('view').replaceChildren();
   $('view').dataset.section = '';
-  for (const id of ['nav', 'device', 'client', 'place', 'title', 'toasts', 'cert-warning']) $(id).replaceChildren();
+  for (const id of ['nav', 'device', 'client', 'place', 'type', 'title', 'selected', 'toasts', 'cert-warning']) $(id).replaceChildren();
   $('tip').hidden = true;
+  $('selected').hidden = true;
   $('who').hidden = true;
-  Object.assign(state, { full: false, user: '', sections: [], clients: [], devices: [], filter: '', client: '', place: '', known: null, updates: null });
+  Object.assign(state, { full: false, user: '', sections: [], clients: [], devices: [], filter: '', client: '', place: '', type: '', same: '', known: null, updates: null });
   state.traffic.clear();
   state.picked.clear();
   document.title = 'Log in - MikroTik Web Overseer';
@@ -2147,7 +2238,15 @@ function fillDevices() {
   if (!places.includes(state.place)) state.place = '';
   fill('client', ['', 'All clients'], state.clients.map((c) => [c.id, c.name]), state.client);
   fill('place', ['', 'All locations'], places.map((p) => [p, p]), state.place);
-  fill('device', ['all', 'All devices'], state.devices.filter((d) => passes(d) || d.id === chosen()).map((d) => [d.id, d.name]), chosen());
+  fill('type', ['', 'All types'], Object.entries(TYPES), state.type);
+  const one = chosen();
+  const names = new Map();
+  for (const d of state.devices.filter((x) => inGroup(x) || x.id === one)) names.set(sameKey(d), [...(names.get(sameKey(d)) ?? []), d]);
+  if (one === 'all' && !(names.get(state.same)?.length > 1)) state.same = '';
+  // Equal names are one entry that shows all of them. The one that is open is listed below it.
+  const options = [...names].flatMap(([key, same]) => (same.length === 1 ? [[same[0].id, same[0].name]] : [[`same:${key}`, `${same[0].name} (${same.length})`],
+    ...same.filter((d) => d.id === one).map((d) => [d.id, `${d.name}, ${[clientName(d), d.location].filter(Boolean).join(', ')}`])]));
+  fill('device', ['all', 'All devices'], options, one !== 'all' ? one : state.same ? `same:${state.same}` : 'all');
 }
 
 async function render() {
@@ -2157,10 +2256,15 @@ async function render() {
   const sec = section();
   const device = chosen();
   const view = $('view');
-  const title = sec.key === 'overview' && device !== 'all' ? deviceName(device) : sec.title;
-  $('title').textContent = title;
-  document.title = `${title} - MikroTik Web Overseer`;
+  $('title').textContent = sec.title;
   fillDevices();
+  // Which router the page is about, next to the name of the section.
+  const d = state.devices.find((x) => x.id === device);
+  const group = !d && state.same && state.devices.filter(passes);
+  const about = sec.page ? '' : d ? d.name : group ? `${group[0].name} (${group.length})` : '';
+  $('selected').hidden = !about;
+  $('selected').replaceChildren(...(about ? [icon('server'), h('span', null, h('strong', null, about), d && ` · ${[clientName(d), d.location].filter(Boolean).join(' · ')}`)] : []));
+  document.title = `${about ? `${about} - ` : ''}${sec.title} - MikroTik Web Overseer`;
   const navLink = (x) => h('a', { href: link(x.key, device), 'aria-current': x === sec ? 'page' : null, class: PINNED.includes(x.key) ? 'pinned' : null, 'data-key': x.key },
     icon(x.icon), h('span', { class: 'grow' }, x.title), PINNED.includes(x.key) && h('span', { class: 'count', hidden: true }),
     x.key === 'overview' && h('span', { class: 'count broken', hidden: true }));
@@ -2169,7 +2273,8 @@ async function render() {
     ...state.sections.filter((x) => !PINNED.includes(x.key) && !x.page).map(navLink),
     h('div', { class: 'page-group', role: 'group', 'aria-labelledby': 'page-group' }, h('span', { class: 'group-title', id: 'page-group' }, 'This webpage'), state.sections.filter((x) => x.page).map(navLink)));
   // These choose routers, and the settings of the webpage are not about routers.
-  for (const id of ['client', 'place', 'device']) $(id).hidden = !!sec.page;
+  for (const id of ['client', 'place', 'type', 'device']) $(id).hidden = !!sec.page;
+  paintFold();
   paintNavCount();
   refreshNavCount();
   // On a low window the menu is longer than the window.
@@ -2240,6 +2345,17 @@ async function render() {
   }
 }
 
+/** The menu shows only icons while it is folded. The choice is kept in this browser. */
+function paintFold() {
+  const folded = localStorage.getItem('menu') === 'folded';
+  document.body.classList.toggle('folded', folded);
+  const name = folded ? 'Unfold the menu' : 'Fold the menu';
+  $('fold').replaceChildren(icon(folded ? 'unfold' : 'fold'), h('span', null, name));
+  $('fold').title = name;
+  $('fold').setAttribute('aria-expanded', String(!folded));
+  for (const a of document.querySelectorAll('#nav a')) a.title = folded ? a.querySelector('.grow').textContent : '';
+}
+
 function setTheme(dark) {
   document.documentElement.dataset.theme = dark ? 'dark' : 'light';
   const name = dark ? 'Use light theme' : 'Use dark theme';
@@ -2257,8 +2373,14 @@ async function start() {
   $('theme').addEventListener('click', () => { localStorage.setItem('theme', isDark() ? 'light' : 'dark'); setTheme(isDark()); });
   $('reload').append(icon('reload'), 'Reload');
   $('reload').addEventListener('click', render);
-  $('device').addEventListener('change', (e) => { location.hash = link(section().key, e.target.value); });
-  for (const [id, key] of [['client', 'client'], ['place', 'place']]) {
+  $('fold').addEventListener('click', () => { localStorage.setItem('menu', document.body.classList.contains('folded') ? 'open' : 'folded'); paintFold(); });
+  $('device').addEventListener('change', (e) => {
+    const v = e.target.value;
+    state.same = v.startsWith('same:') ? v.slice(5) : '';
+    const to = link(section().key, v === 'all' || state.same ? 'all' : v);
+    if (location.hash === to || (chosen() === 'all' && (v === 'all' || state.same))) render(); else location.hash = to;
+  });
+  for (const [id, key] of [['client', 'client'], ['place', 'place'], ['type', 'type']]) {
     $(id).addEventListener('change', (e) => {
       state[key] = e.target.value;
       // A router outside the filter would hide what was just chosen.

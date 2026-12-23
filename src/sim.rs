@@ -44,6 +44,7 @@ pub struct Sim {
     pub menus: Mutex<HashMap<String, Value>>,
     pub files: Mutex<HashMap<String, Vec<u8>>>,
     /// What goes wrong: `empty-file`, `short-read`, `big-export`, `no-check`, `no-download`, `never-back`, `wrong-version`, `no-restart`, `lost-upgrade`,
+    /// `no-file-id` (files are deleted by name only),
     /// and for certificates: `no-pem` (no import from text), `no-key` (keys are not imported), `ignore-switch` (www-ssl keeps serving the old one).
     pub faults: Mutex<Vec<&'static str>>,
     /// Backup files still being written, with the number of times they were looked at.
@@ -491,7 +492,10 @@ impl Sim {
                 Ok(row.clone().into())
             }
             "DELETE" => {
-                find(&mut menus, head, last)?;
+                let gone = find(&mut menus, head, last)?.clone();
+                if head == "file" {
+                    self.files.lock().unwrap().remove(gone["name"].as_str().unwrap_or(""));
+                }
                 menus.get_mut(head).and_then(Value::as_array_mut).unwrap().retain(|r| r[".id"] != last);
                 Ok(Value::Null)
             }
@@ -567,6 +571,10 @@ impl Sim {
                 }
                 Ok(json!([]))
             }
+            ("system", "shutdown") => {
+                self.off.store(true, Ordering::SeqCst);
+                Ok(json!([]))
+            }
             ("system", "reboot") if self.fault("no-restart") => Ok(json!([])),
             ("system", "reboot") => {
                 let me = self.me.get().unwrap().clone();
@@ -594,6 +602,13 @@ impl Sim {
                 // Some RouterOS versions give files ids that are not `*` and hex: the cause of "Bad row id" in 0.7.0.
                 let row_id = if self.fault("name-ids") { format!("*{name}") } else { format!("*{id:X}") };
                 menus.get_mut("file").unwrap().as_array_mut().unwrap().push(json!({".id": row_id, "name": name, "type": kind, "size": "0"}));
+                Ok(json!([]))
+            }
+            ("file", "remove") => {
+                let rows = menus.get_mut(menu).unwrap().as_array_mut().unwrap();
+                let row = rows.iter().position(|r| if body.contains_key(".id") { !self.fault("no-file-id") && r[".id"] == arg(".id").as_str() } else { r["name"] == arg("numbers").as_str() });
+                let row = rows.remove(row.ok_or((404, "no such item".to_string()))?);
+                self.files.lock().unwrap().remove(row["name"].as_str().unwrap_or(""));
                 Ok(json!([]))
             }
             ("file", "read") if crate::update::version_key(menus["system/resource"]["version"].as_str().unwrap()).0 >= vec![7, 13] => {
@@ -946,6 +961,11 @@ fn seed(branch: bool) -> (HashMap<String, Value>, HashMap<String, Vec<u8>>) {
     put("ip/firewall/nat", vec![
         json!({"chain": "srcnat", "action": "masquerade", "out-interface-list": "WAN", "comment": "Internet access", "log": "false", "bytes": "8123123", "packets": "88123"}),
         json!({"chain": "dstnat", "action": "dst-nat", "protocol": "tcp", "dst-port": "8443", "to-addresses": net("20"), "to-ports": "443", "in-interface": uplink, "comment": "NAS", "log": "false", "bytes": "66120", "packets": "812"}),
+    ]);
+    put("ip/firewall/address-list", vec![
+        json!({"list": "admins", "address": net("5"), "creation-time": "2026-12-01 09:00:00", "comment": "Office PC"}),
+        json!({"list": "admins", "address": "198.51.100.0/24", "creation-time": "2026-12-01 09:01:00"}),
+        json!({"list": "blocked", "address": "203.0.113.200", "timeout": "23h10m", "creation-time": "2026-12-15 12:00:00", "dynamic": "true"}),
     ]);
     put("tool/netwatch", vec![
         json!({"host": "1.1.1.1", "type": "icmp", "interval": "10s", "timeout": "3s", "status": "up", "since": "2026-12-11 08:12:44", "comment": "Internet"}),
