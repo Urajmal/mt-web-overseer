@@ -5,7 +5,7 @@
 # Everything runs in a view in memory; nothing on this computer is installed or changed.
 # Not checked: systemd (there is none in the base image), so the service is not started here.
 #
-#   bash packaging/check-jammy.sh dist/mt-web_0.9.0-1_amd64.deb
+#   bash packaging/check-jammy.sh dist/mt-web_0.9.1-1_amd64.deb
 set -euo pipefail
 deb=$(readlink -f "${1:?Give the path of the .deb}")
 cd "$(dirname "$(readlink -f "$0")")/.."

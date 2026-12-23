@@ -363,3 +363,50 @@ td.tools svg.i { width: 16px; height: 16px; }
 body.folded nav { overflow-x: hidden; }
 .log td { max-width: 480px; }
 td.tools:has(button) { padding-right: 10px; }
+
+/* 0.9.1: Basic settings, Webpage certificate and Export and import have the text size of the DNS cards, also for help texts */
+#view:is([data-section=basic], [data-section=site], [data-section=export]) {
+  .part { padding: 10px 14px; gap: 7px; font-size: 13.5px; line-height: 1.3; }
+  .part small { font-size: inherit; }
+  .part .stack { gap: 7px; }
+  .part .sub { padding: 10px 12px; }
+  .fields { gap: 6px 12px; }
+  .field { row-gap: 2px; }
+  .choices { gap: 8px; }
+  .choice { padding: 6px 10px; border-radius: 10px; }
+  .choice span { gap: 0; }
+  .choice input[type=radio] { width: 16px; min-height: 16px; height: 16px; }
+  .ticks { gap: 3px 14px; }
+  .tick { gap: 6px; }
+  .tick input { width: 16px; height: 16px; }
+  .part .banner { padding: 6px 10px; }
+  input[type=file] { padding: 2px 6px; border-radius: 8px; }
+  input[type=file]::file-selector-button { font: inherit; }
+}
+@media (pointer: fine) {
+  #view:is([data-section=basic], [data-section=site], [data-section=export]) .part :is(input:not([type=checkbox], [type=radio]), select) { min-height: 28px; }
+}
+#view[data-section=basic] {
+  .parts { grid-template-columns: repeat(auto-fill, minmax(min(360px, 100%), 1fr)); }
+  .parts .bar { flex-wrap: nowrap; gap: 6px; }
+  .parts h2 { white-space: nowrap; }
+  .where { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+}
+
+/* 0.9.1: the menu slides when it folds and unfolds. app.js sets "folding" only while it moves. */
+@media (min-width: 861px) {
+  aside { overflow: hidden; }
+  /* Fixed widths: the names never wrap in another way while the menu grows. */
+  .brand, #nav, #fold { width: 187px; }
+  body.folded :is(.brand, #nav, #fold) { width: 37px; }
+  body.folding aside { transition: width .22s ease, padding .22s ease; }
+  body.folding.folded :is(.brand, #nav, #fold) { transition: width .22s ease, padding .22s ease; }
+  body.folding :is(.brand, #fold, #nav a) { position: relative; overflow: hidden; }
+  body.folding :is(.brand span, #fold span, #nav a .grow, .group-title) { animation: menu-in .22s ease; }
+  body.folding.folded :is(.brand span, #fold span, #nav a .grow) { display: block; position: absolute; left: 37px; width: 141px; text-align: left; animation: menu-out .14s ease forwards; }
+  body.folding.folded .brand span { left: 46px; width: 133px; }
+  body.folding.folded #nav a.pinned .grow { width: 109px; }
+  body.folding #nav a .count { animation: menu-in .22s ease; }
+}
+@keyframes menu-in { from { opacity: 0; } }
+@keyframes menu-out { to { opacity: 0; } }

@@ -1378,7 +1378,7 @@ async function basicView(view, mine) {
     buttons.push(b);
     return b;
   };
-  const part = (title, where, kids, ...more) => h('section', { class: 'card part' }, h('div', { class: 'bar' }, h('h2', null, title), h('span', { class: 'muted' }, where), h('div', { class: 'grow' }), ...more), kids);
+  const part = (title, where, kids, ...more) => h('section', { class: 'card part' }, h('div', { class: 'bar' }, h('h2', null, title), h('span', { class: 'muted where', title: where }, where), h('div', { class: 'grow' }), ...more), kids);
   const count = h('strong');
   const paint = () => { const n = picked().length; count.textContent = `${n} ticked`; for (const b of buttons) b.disabled = !n; };
   const boxes = devices.map((d) => h('label', { class: 'tick' }, h('input', { type: 'checkbox', checked: picked().includes(d), disabled: chosen() === d.id,
@@ -2356,6 +2356,26 @@ function paintFold() {
   for (const a of document.querySelectorAll('#nav a')) a.title = folded ? a.querySelector('.grow').textContent : '';
 }
 
+/** Folds or unfolds the menu with a short animation. The class `folding` is there only while it moves, so opening a page never animates. */
+const FOLD_MS = 220;
+let foldTimer;
+function toggleFold() {
+  const parts = () => document.querySelectorAll('.brand, #nav a, #nav .group-title');
+  const before = [...parts()].map((x) => x.getBoundingClientRect().height);
+  const move = innerWidth > 860 && !matchMedia('(prefers-reduced-motion: reduce)').matches;
+  clearTimeout(foldTimer);
+  document.body.classList.toggle('folding', move);
+  localStorage.setItem('menu', document.body.classList.contains('folded') ? 'open' : 'folded');
+  paintFold();
+  if (!move) return;
+  // Names on two lines take one line when folded: the entries below them slide instead of jumping.
+  [...parts()].forEach((x, i) => {
+    const after = x.getBoundingClientRect().height;
+    if (Math.abs(after - before[i]) > 1) x.animate([{ height: `${before[i]}px` }, { height: `${after}px` }], { duration: FOLD_MS, easing: 'ease' });
+  });
+  foldTimer = setTimeout(() => document.body.classList.remove('folding'), FOLD_MS + 20);
+}
+
 function setTheme(dark) {
   document.documentElement.dataset.theme = dark ? 'dark' : 'light';
   const name = dark ? 'Use light theme' : 'Use dark theme';
@@ -2373,7 +2393,7 @@ async function start() {
   $('theme').addEventListener('click', () => { localStorage.setItem('theme', isDark() ? 'light' : 'dark'); setTheme(isDark()); });
   $('reload').append(icon('reload'), 'Reload');
   $('reload').addEventListener('click', render);
-  $('fold').addEventListener('click', () => { localStorage.setItem('menu', document.body.classList.contains('folded') ? 'open' : 'folded'); paintFold(); });
+  $('fold').addEventListener('click', toggleFold);
   $('device').addEventListener('change', (e) => {
     const v = e.target.value;
     state.same = v.startsWith('same:') ? v.slice(5) : '';

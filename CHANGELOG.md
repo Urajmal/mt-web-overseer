@@ -3,6 +3,13 @@
 All published and unpublished versions of MikroTik Web Overseer (`mt-web`), newest first.
 Made from `packaging/debian/changelog` by `packaging/changelog-md.sh`. Do not edit by hand.
 
+## 0.9.1 (2026-12-23)
+
+- Basic settings: smaller cards, three next to each other on a wide window, with closer lines and the text size of the DNS page.
+- Webpage certificate: one text size on the card Certificate and port, also for the help texts.
+- Export and import: closer lines, and the same text size as the other pages.
+- The menu slides when it folds to its icons and when it opens again. Without the animation if the computer is set to show less motion.
+
 ## 0.9.0 (2026-12-23)
 
 - Overview: Restart and Shutdown for every router, on the cards, in the list and on the router page. Both ask first. After a shutdown somebody has to switch the router on again at its place.

@@ -10,6 +10,8 @@ const set = (label, value) => { const el = field(label); if (!el) throw new Erro
 const go = async (hash, text) => { location.hash = hash; await until(text, () => document.getElementById('view').textContent.includes(text)); };
 const row = (text) => until(`row ${text}`, () => all('tbody tr').find((r) => r.textContent.includes(text)));
 const check = (ok, what) => { if (!ok) throw new Error(what); };
+// Every visible text in the cards has the size of the DNS cards. Headings, badges and code are apart.
+const sameText = () => { const odd = all('#view .part :is(p, small, label, dt, dd, input, select, .btn, .choice strong, .where, .banner)').filter((x) => x.checkVisibility() && !x.closest('.mono, .badge, table') && getComputedStyle(x).fontSize !== '13.5px'); check(!odd.length, 'other text size: ' + odd.slice(0, 5).map((x) => `${x.textContent.slice(0, 30)} ${getComputedStyle(x).fontSize}`)); };
 const closed = () => until('dialogs closed', () => !top());
 // How many routers the demo has now: the steps before add one.
 const routerCount = () => all('#device option').length - 1;
@@ -240,7 +242,15 @@ const aside = document.querySelector('aside');
 const fold = document.getElementById('fold');
 const wide = aside.offsetWidth;
 check(fold.getBoundingClientRect().bottom > innerHeight - 20 && fold.getBoundingClientRect().bottom <= innerHeight, 'the button is at the bottom');
+// The menu slides: there are widths between open and folded.
+const slide = async () => { const seen = []; for (const t = performance.now(); performance.now() - t < 400;) { await sleep(15); seen.push(aside.offsetWidth); } return seen; };
+const lines = () => all('.brand span, #nav .grow').map((x) => Math.round(x.getBoundingClientRect().height)).join();
+const linesBefore = lines();
 fold.click();
+check(lines() === linesBefore, `names wrap in another way while folding: ${linesBefore} / ${lines()}`);
+const seen = await slide();
+check(seen.some((w) => w > 60 && w < wide - 10), 'the menu slides: ' + seen);
+check(!document.body.classList.contains('folding'), 'the animation has ended');
 check(aside.offsetWidth <= 56 && aside.offsetWidth < wide && all('#nav a svg').every((i) => i.getBoundingClientRect().width > 10), 'only icons: ' + aside.offsetWidth);
 check(!all('#nav .grow').some((x) => x.checkVisibility()) && document.querySelector('#nav a[data-key=dhcp]').title === 'DHCP', 'names as tooltips');
 await go('#/dhcp', 'lan-pool');
@@ -248,6 +258,9 @@ check(aside.offsetWidth <= 56 && localStorage.getItem('menu') === 'folded', 'sta
 
 //# 01e6-unfold-menu
 document.getElementById('fold').click();
+await sleep(60);
+check(document.querySelector('aside').offsetWidth < 200, 'the menu slides open');
+await until('open', () => !document.body.classList.contains('folding'));
 check(document.querySelector('aside').offsetWidth > 150 && all('#nav .grow').every((x) => x.checkVisibility()), 'open again');
 check(document.querySelector('#nav').scrollHeight <= document.querySelector('#nav').clientHeight, 'the whole menu fits a window of 900 pixels');
 
@@ -349,6 +362,7 @@ await closed();
 
 //# 10-dns
 await go('#/dns', '1.1.1.1');
+check(getComputedStyle(document.querySelector('#view .device dt')).fontSize === '13.5px', 'the text size that other pages follow');
 
 //# 11-dns-error
 await click('Edit', () => document.querySelector('.device'));
@@ -516,9 +530,14 @@ await until('done', () => top().textContent.includes('is now reached over API-SS
 await click('Close', top);
 await until('encrypted', () => document.querySelector('.device.online') && !document.body.textContent.includes('not encrypted'));
 
-//# 24a-basic
+//# 24a-basic-cards
 all("dialog").forEach((d) => d.close());
 await go("#/basic", "SI address list");
+sameText();
+check(new Set(all(".parts .part").map((p) => p.offsetLeft)).size === 3, "three cards next to each other, like on DNS");
+check(all(".where").every((x) => x.scrollWidth <= x.clientWidth), "nothing is cut off");
+
+//# 24a-basic
 const tick = (name) => { const l = all(".ticks .tick").find((x) => x.textContent.startsWith(name)); if (!l.querySelector("input").checked) l.querySelector("input").click(); };
 tick("Garage"); tick("Workshop");
 set("Server 1", "192.0.2.1");
@@ -649,6 +668,7 @@ document.querySelector('#view input[type=text], #view .field input').value = 'ro
 await click('Save and get certificate');
 await until('demo refuses', () => document.getElementById('view').textContent.includes('The demo cannot change its certificate or port'));
 document.getElementById('view').scrollIntoView();
+sameText();
 
 //# 26b-site-dns
 document.querySelector('input[name=check][value=dns]').click();
@@ -695,7 +715,7 @@ check(added.textContent.includes('Read') && added.textContent.includes(`4 of ${r
 await go('#/about', 'What is new');
 const aboutText = document.getElementById('view').textContent;
 check(document.querySelector('#nav a[aria-current]').getBoundingClientRect().bottom <= innerHeight, 'the open entry is in view');
-for (const x of ['MikroTik Web Overseer', '0.9.0', 'Bad row id', 'Urajmal', 'The demo cannot be updated', 'new tab Address lists', 'MIT License', 'github.com/Urajmal/mt-web-overseer', '/usr/share/doc/mt-web/copyright', 'first public release']) check(aboutText.includes(x), x);
+for (const x of ['MikroTik Web Overseer', '0.9.1', 'Bad row id', 'Urajmal', 'The demo cannot be updated', 'new tab Address lists', 'MIT License', 'github.com/Urajmal/mt-web-overseer', '/usr/share/doc/mt-web/copyright', 'red number next to Overview']) check(aboutText.includes(x), x);
 
 //# 26g-read-login
 await click('Log out');
@@ -787,6 +807,7 @@ await until('large again', () => all('.device.large').length === routerCount() &
 
 //# 26p-export
 await go('#/export', `with all ${routerCount()} routers`);
+sameText();
 const made = URL.createObjectURL;
 URL.createObjectURL = (b) => { window.exported = b; return made(b); };
 await click('Export all routers');

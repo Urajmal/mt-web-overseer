@@ -27,8 +27,8 @@ Each [release on GitHub](https://github.com/Urajmal/mt-web-overseer/releases/lat
 
 | File | What it is |
 |---|---|
-| `mt-web_0.9.0-1_amd64.deb` | The Ubuntu package (amd64) |
-| `mt-web_0.9.0-1_amd64.deb.sig` | Its signature. Updates from the page install only signed packages |
+| `mt-web_0.9.1-1_amd64.deb` | The Ubuntu package (amd64) |
+| `mt-web_0.9.1-1_amd64.deb.sig` | Its signature. Updates from the page install only signed packages |
 | `SHA256SUMS` | Checksums of all files: `sha256sum -c --ignore-missing SHA256SUMS` checks the ones you downloaded |
 | `MikroTik-Web-Overseer-Manual.pdf` | All manuals below in one PDF |
 | `MikroTik-Web-Overseer.nfo` | One page: what it does, install, first steps |
@@ -40,10 +40,10 @@ What changed in each version: [CHANGELOG.md](CHANGELOG.md).
 
 ### With the package (easiest)
 
-`dist/` holds the package `mt-web_0.9.0-1_amd64.deb` and seven manuals. Copy the package to the server and run:
+`dist/` holds the package `mt-web_0.9.1-1_amd64.deb` and seven manuals. Copy the package to the server and run:
 
 ```
-sudo apt install ./mt-web_0.9.0-1_amd64.deb
+sudo apt install ./mt-web_0.9.1-1_amd64.deb
 sudo -u mt-web mt-web set-login
 sudo systemctl restart mt-web
 ```
@@ -235,7 +235,7 @@ Backups hold passwords and keys. The program never deletes them by itself, so lo
 - **Restart and Shutdown** ask first and are written to the log. They are off while a router does not answer. A router that was shut down cannot be switched on from here: somebody has to unplug its power and plug it in again.
 - **Filters:** client, location, device type (Router, Access point, Switch) and device, on every page about routers. Devices with the same name are one entry, for example `L009UiGS-2HaxD (2)`, and it shows all of them. The type is set in **Device settings**.
 - **The chosen router** stands next to the name of every section, with its client and location.
-- **Menu:** **Fold the menu** at its bottom leaves only the icons. The browser remembers it.
+- **Menu:** **Fold the menu** at its bottom leaves only the icons, and **Unfold the menu** opens it again. It slides, unless the computer is set to show less motion. The browser remembers the choice.
 - **Routers behind WireGuard:** if the connection label contains "WireGuard", the confirmation of every change says that the router is reached through the tunnel, and what this change could do to it. A change of a WireGuard interface warns on every router. It is only a warning: the page cannot know which change really ends the tunnel. There is no page for WireGuard peers and keys; use WinBox for them.
 - **Deleting files:** the bin on the page **Files** deletes a file on the router, after a question and without undo. Folders cannot be deleted here.
 - **Address lists:** a tab of **Firewall**. Entries with a timeout are made by the router as dynamic and cannot be edited, as in WinBox.

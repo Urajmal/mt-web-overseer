@@ -94,6 +94,7 @@ Every feature of mt-overseer 0.4.0, and of its finished local branches, with its
 | Cards that fill the window, Rename and Remove on every card, red number for routers that cannot be reached | done (0.8.0) | **Overview**, and the menu entry Overview |
 | Restart and Shutdown of a router | done (0.9.0) | **Overview** cards, List and router page, after a question |
 | Cards of equal size, menu that folds to icons, closer lines | done (0.9.0) | Everywhere |
+| Menu slides when it folds and opens, one text size and closer lines on three more pages | done (0.9.1) | **Basic settings**, **Webpage certificate**, **Export and import** |
 | Device type (Router, Access point, Switch) with its own filter, equal names as one entry in the device filter | done (0.9.0) | **Device settings**, and the filters at the top |
 | Warnings before changes on routers reached through WireGuard | done (0.9.0) | Every confirmation. By the connection label |
 | Delete files on a router, remove saved backups from the server | done (0.9.0) | **Files**, and **Updates and backups** |
