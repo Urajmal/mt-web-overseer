@@ -1,6 +1,6 @@
 [package]
 name = "mt-web"
-version = "0.12.0"
+version = "0.12.1"
 edition = "2021"
 rust-version = "1.85"
 description = "One secure webpage to see and manage several MikroTik routers"

@@ -6,7 +6,7 @@ use crate::client::{Client, Error};
 use crate::config::{computer_name, Acme, Config, Limits};
 use crate::files::random_id;
 use crate::http::{Headers, Request, Response, MAX_BODY};
-use crate::log::Log;
+use crate::log::{Log, Wanted};
 use crate::queue::Queue;
 use crate::release::Updater;
 use crate::routercert;
@@ -216,6 +216,10 @@ impl App {
                 if rounds % 40 == 0 {
                     app.renew_cert();
                 }
+                // Once a second, so that the log has the right time of an automatic logout.
+                if rounds % 4 == 0 {
+                    app.log_events();
+                }
                 rounds = rounds.wrapping_add(1);
                 for id in app.status.due(&app.device_ids()) {
                     app.status.begin(&id);
@@ -236,6 +240,11 @@ impl App {
                 std::thread::sleep(Duration::from_millis(250));
             }
         });
+    }
+
+    /// Writes down the sessions that ended by themselves.
+    fn log_events(&self) {
+        self.auth.events().into_iter().for_each(|e| self.log.add(e));
     }
 
     fn device_ids(&self) -> Vec<String> {
@@ -374,7 +383,7 @@ impl App {
             }
         }
         // The log names the user from here on.
-        let _acting = crate::log::acting(&who.user);
+        let _acting = crate::log::acting(Some(who.user.clone()));
         match (req.method.as_str(), parts.as_slice()) {
             ("POST", ["logout"]) => {
                 self.auth.logout(cookies);
@@ -478,6 +487,11 @@ impl App {
                 ok(json!({"keep": keep, "deleted": deleted}))
             }
             ("GET", ["users"]) => ok(self.users(&who)),
+            ("GET", ["users", "log"]) => {
+                self.log_events();
+                let p = |k: &str| req.param(k).unwrap_or("");
+                ok(self.log.history(&Wanted { user: p("user"), kind: p("kind"), from: p("from"), to: p("to") }))
+            }
             ("POST", ["users", op]) => ok(self.change_users(&who, op, &body)?),
             ("GET", ["about"]) => ok(self.about(who.admin)),
             ("POST", ["about", "check"]) => ok(self.look_for_update()?),
@@ -576,6 +590,7 @@ impl App {
             let data = self.store().data.clone();
             r.as_ref().map(|l| l.iter().filter_map(|id| data.devices.iter().find(|d| d.id == *id)).map(|d| d.name.clone()).collect::<Vec<_>>().join(", "))
         };
+        let old = self.auth.users().into_iter().find(|u| u.user == user);
         let (action, notes, done) = match op {
             "add" => {
                 let Some(g) = group else { return fail(400, "input", "Choose a group") };
@@ -585,16 +600,31 @@ impl App {
             }
             "change" if group.is_none() && password.is_empty() && admin.is_none() && routers.is_none() => return fail(400, "input", "Nothing was changed"),
             "change" => {
-                let what = [group.map(|g| format!("group {}", g.name())), admin.map(|a| format!("webpage settings {}", if a { "yes" } else { "no" })),
-                    names(&routers).map(|n| format!("routers: {}", if n.is_empty() { "none".into() } else { n })), (!password.is_empty()).then(|| "new password".into())];
-                let notes = format!("{user}: {}", what.into_iter().flatten().collect::<Vec<String>>().join(", "));
-                ("webpage user changed", notes, self.auth.change_user(user, group, Some(password).filter(|p| !p.is_empty()), admin, routers.clone()))
+                let done = self.auth.change_user(user, group, Some(password).filter(|p| !p.is_empty()), admin, routers.clone());
+                // From what is saved before and after, so that the log says what really changed.
+                let seen = |u: &Who| [u.group.name().to_string(), if u.admin { "yes" } else { "no" }.into(),
+                    names(&u.routers).map_or("all".into(), |n| if n.is_empty() { "none".into() } else { n })];
+                let new = self.auth.users().into_iter().find(|u| u.user == user);
+                let mut what: Vec<String> = match (&old, &new) {
+                    (Some(a), Some(b)) => ["group", "webpage settings", "routers"].iter().zip(seen(a).iter().zip(&seen(b)))
+                        .filter(|(_, (a, b))| a != b).map(|(k, (a, b))| format!("{k}: {a} → {b}")).collect(),
+                    _ => Vec::new(),
+                };
+                let action = if !what.is_empty() || password.is_empty() { "webpage user rights changed" } else { "webpage user password changed" };
+                if !password.is_empty() {
+                    what.push("new password".into());
+                } else if what.is_empty() {
+                    what.push("saved without a change".into());
+                }
+                (action, format!("{user}: {}", what.join(", ")), done)
             }
             "remove" => ("webpage user removed", user.to_string(), self.auth.remove_user(user)),
             _ => return fail(404, "input", "Unknown address"),
         };
         done.or_else(|e| fail(400, "input", e))?;
-        self.log.add(json!({"action": action, "notes": [notes], "result": "ok"}));
+        self.log.add(json!({"action": action, "notes": [notes], "about": user, "result": "ok"}));
+        // The sessions that this ended come right after it.
+        self.log_events();
         Ok(self.users(who))
     }
 
@@ -619,13 +649,14 @@ impl App {
             return fail(400, "input", "Enter a name for the client");
         }
         let clients = self.store().data.clients.clone();
-        if !clients.iter().any(|c| c.id == id) {
-            return fail(404, "input", "Unknown client");
-        }
+        let Some(old) = clients.iter().find(|c| c.id == id) else { return fail(404, "input", "Unknown client") };
         if clients.iter().any(|c| c.id != id && same(&c.name, &name)) {
             return fail(400, "input", "Another client already has this name");
         }
         self.update(|data| data.clients.iter_mut().filter(|c| c.id == id).for_each(|c| c.name = name.clone()))?;
+        if old.name != name {
+            self.log.add(json!({"action": "client renamed", "client": name, "notes": [format!("{} → {name}", old.name)], "result": "ok"}));
+        }
         Ok(json!({"id": id, "name": name}))
     }
 
@@ -712,6 +743,7 @@ impl App {
     fn save_device(&self, id: Option<&str>, b: &Value) -> Res<Value> {
         id.map_or(Ok(()), |id| self.idle(id))?;
         let mut d = self.device_form(id, b)?;
+        let old = id.and_then(|id| Some(self.device(id).ok()?.0)).map(|d| (self.client_name(&d.client), d));
         let client = short(b, "client", "client name")?;
         if client.is_empty() {
             return fail(400, "input", "Enter the client this device belongs to");
@@ -733,7 +765,7 @@ impl App {
         self.clients.lock().unwrap().remove(&d.id);
         self.status.forget(&d.id);
         self.log.add(json!({"action": if id.is_some() { "device settings changed" } else { "device added" },
-            "client": client, "device": d.name, "host": d.host, "result": "ok"}));
+            "client": client, "device": d.name, "host": d.host, "notes": [device_changes(old, &client, &d)], "result": "ok"}));
         Ok(d.public())
     }
 
@@ -1259,6 +1291,24 @@ fn basic_line(what: &str, result: Res<String>) -> Value {
             e
         }
     }
+}
+
+/// What a saved device form changed, for the log. The password itself is never in it.
+fn device_changes(old: Option<(String, Device)>, client: &str, d: &Device) -> String {
+    let fields = |client: &str, d: &Device| {
+        [("name", d.name.clone()), ("client", client.into()), ("location", d.location.clone()), ("type", d.kind.clone()), ("connection label", d.label.clone()),
+            ("address", d.host.clone()), ("port", d.port.to_string()), ("protocol", d.proto.name().into()), ("username", d.user.clone())]
+    };
+    let Some((was, old)) = old else { return format!("{} {}, port {}, username {}", d.proto.name(), d.host, d.port, d.user) };
+    let show = |s: &str| if s.is_empty() { "(empty)".to_string() } else { s.to_string() };
+    let mut out: Vec<String> = fields(&was, &old).iter().zip(fields(client, d)).filter(|(a, b)| a.1 != b.1).map(|(a, b)| format!("{}: {} → {}", a.0, show(&a.1), show(&b.1))).collect();
+    if old.password != d.password {
+        out.push("new router password".into());
+    }
+    if old.fingerprint != d.fingerprint {
+        out.push("other certificate fingerprint".into());
+    }
+    if out.is_empty() { "saved without a change".into() } else { out.join(", ") }
 }
 
 fn label(row: &Value) -> Value {

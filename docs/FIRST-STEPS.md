@@ -117,6 +117,7 @@ All of this is on the page **Webpage users**, in the row of the user:
 | Set a new password | **Password**, type it twice, **Set password** | That user is logged out and needs the new password. **Password changed** |
 | Change the group, the webpage settings or the routers | **Rights**, change, **Save** | That user is logged out and can log in again at once. **Rights changed** |
 | Remove the user | the bin icon, then **Remove user** | That user is logged out at once and can no longer open the page. Nothing changes on the routers. **User removed** |
+| See what the user did | **Log** | The section **Log of the users** below shows only this user, day by day: logins, logouts, changes. More in USERS-AND-UPDATES.md |
 
 - You cannot remove yourself or change your own rights. Those buttons are not shown in your own row (it has the badge **you**).
 - The main login has the badge **main login**. It always has everything and cannot be removed in the page. Change its password on the server (step 6).

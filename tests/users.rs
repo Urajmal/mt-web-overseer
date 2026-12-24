@@ -107,8 +107,91 @@ fn users_are_added_changed_and_removed() {
     assert!(!p.alive(&bor) && p.login("owner", "new-Secret-0815") == Err(401) && p.login("Bor", "new-Secret-0815").is_ok());
 
     let log = std::fs::read_to_string(p.dir.join("log.jsonl")).unwrap();
-    assert!(log.contains(r#""user":"ana","action":"webpage user changed","notes":["bor: new password"]"#), "{log}");
+    assert!(log.contains(r#""user":"ana","action":"webpage user password changed","notes":["bor: new password"]"#), "{log}");
     assert!(!log.contains("password-"), "{log}");
+}
+
+#[test]
+fn the_user_log_says_who_did_what_and_when() {
+    let p = page("history", |_| Release::default());
+    let s = Sim::start(false, true);
+    add_router(&p, "da", "A", &s);
+    let owner = p.login("owner", PASSWORD).unwrap();
+    let post = |cookie: &str, path: &str, b: Value| assert_eq!(p.api(cookie, "POST", path, b).0, 200, "{path}");
+    let log = |q: &str| p.api(&owner, "GET", &format!("users/log?{q}"), Value::Null).1;
+    // Newest first, as "user | action | notes".
+    let short = |v: &Value| v["lines"].as_array().unwrap().iter().map(|e| {
+        format!("{} | {} | {}", e["user"].as_str().unwrap_or("-"), e["action"].as_str().unwrap(), e["notes"][0].as_str().unwrap_or("-"))
+    }).collect::<Vec<_>>();
+
+    post(&owner, "users/add", json!({"user": "bor", "password": "bor-password-1", "group": "read"}));
+    let bor = p.login("bor", "bor-password-1").unwrap();
+    post(&owner, "users/change", json!({"user": "bor", "group": "full", "admin": false, "routers": ["da"]}));
+    assert!(!p.alive(&bor));
+    let bor = p.login("bor", "bor-password-1").unwrap();
+    post(&bor, "check", json!({"device": "da"}));
+    // A change on a router by this user, and a login that fails.
+    post(&bor, "basic", json!({"device": "da", "switch": "service", "service": "ftp", "on": false}));
+    assert_eq!(p.login("bor", "wrong-password-1"), Err(401));
+    post(&bor, "logout", Value::Null);
+    post(&owner, "users/remove", json!({"user": "bor"}));
+
+    let all = short(&log(""));
+    let expected = [
+        "owner | webpage user removed | bor",
+        "bor | logout | -",
+        "- | login | -",
+        "bor | Basic settings: ",
+        "bor | login | -",
+        "bor | logged out automatically | the password or the rights were changed",
+        "owner | webpage user rights changed | bor: group: read → full, routers: none → Router da",
+        "bor | login | -",
+        "owner | webpage user added | bor, group read, routers: none",
+        "owner | login | -",
+    ];
+    assert!(all.len() == expected.len() && all.iter().zip(expected).all(|(a, e)| a.starts_with(e)), "{all:#?}");
+
+    // By user (also what others did to them), by kind, and by time.
+    assert_eq!(log("user=bor")["count"], 8);
+    assert_eq!(short(&log("kind=users")).len(), 3);
+    let routers = log("kind=routers");
+    assert!(routers["count"] == 1 && routers["lines"][0]["device"] == "Router da" && routers["lines"][0]["time"].is_string(), "{routers}");
+    assert_eq!(log("kind=login")["count"], 6);
+    assert_eq!(log("from=2020-01-01T00:00:00Z&to=2020-01-02T00:00:00Z")["count"], 0);
+    assert_eq!(log("from=2020-01-01T00:00:00Z")["count"], 10);
+    assert_eq!(log("user=bor")["names"], json!(["bor", "owner"]), "also users that were removed");
+
+    // A new main login from the terminal is nobody's act in the page.
+    auth::set_login(&p.dir, "owner", "new-Secret-0815").unwrap();
+    let owner = p.login("owner", "new-Secret-0815").unwrap();
+    let v = p.api(&owner, "GET", "users/log", Value::Null).1;
+    assert!(short(&v).contains(&"- | main login set on the server | owner, with mt-web set-login".to_string()), "{v}");
+    assert!(!std::fs::read_to_string(p.dir.join("log.jsonl")).unwrap().contains("password-1"), "no passwords in the log");
+
+    // Only with the webpage settings.
+    post(&owner, "users/add", json!({"user": "jan", "password": "jan-password-1", "group": "full"}));
+    let jan = p.login("jan", "jan-password-1").unwrap();
+    assert_eq!(p.api(&jan, "GET", "users/log", Value::Null).0, 403);
+}
+
+#[test]
+fn a_login_that_is_not_used_is_logged_out_in_the_log() {
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("users-idle");
+    let _ = std::fs::remove_dir_all(&dir);
+    auth::set_login(&dir, "owner", PASSWORD).unwrap();
+    let limits = Limits { idle: Duration::from_millis(300), ..Limits::default() };
+    let app = Arc::new(App::new(&Config { data: dir.clone(), limits, ..Config::default() }, false).unwrap());
+    App::watch(&app);
+    let p = Page { app, dir };
+    p.login("owner", PASSWORD).unwrap();
+    let end = std::time::Instant::now() + Duration::from_secs(10);
+    let read = || std::fs::read_to_string(p.dir.join("log.jsonl")).unwrap();
+    while !read().contains("logged out automatically") && std::time::Instant::now() < end {
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    let log = read();
+    assert!(log.contains(r#""action":"logged out automatically","user":"owner","notes":["not used for too long"#), "{log}");
+    assert_eq!(log.matches("logged out automatically").count(), 1);
 }
 
 #[test]
@@ -424,7 +507,8 @@ fn routers_are_exported_and_imported_with_passwords() {
     let wrong = import(json!({"file": file, "key": "ABCDE-FGHJK-MNPQR-STUVW-XYZ23", "check": true}));
     assert!(wrong.0 == 400 && wrong.1["error"].as_str().unwrap().contains("Wrong export key"), "{wrong:?}");
     let mut changed: Value = serde_json::from_str(&file).unwrap();
-    changed["data"] = format!("A{}", &changed["data"].as_str().unwrap()[1..]).into();
+    let data = changed["data"].as_str().unwrap().to_string();
+    changed["data"] = format!("{}{}", if data.starts_with('A') { "B" } else { "A" }, &data[1..]).into();
     assert_eq!(import(json!({"file": changed.to_string(), "key": key, "check": true})).0, 400, "a changed file is refused");
     assert_eq!(import(json!({"file": "{}", "key": key, "check": true})).0, 400);
 

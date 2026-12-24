@@ -22,8 +22,8 @@ All pictures are from the demo, with simulated routers.
 | **Basic settings:** services, Cloud, NTP and more on several routers at once | **Resources:** load, memory and disk of every router |
 | ![OS Update](docs/images/os-update.png) | ![On a phone](docs/images/phone.png) |
 | **OS Update:** apt, a new Ubuntu release, restart and shutdown of the server | **On a phone** |
-| ![WireGuard peers](docs/images/wireguard.png) | |
-| **WireGuard:** interfaces and peers of every router, connected peers in green | |
+| ![WireGuard peers](docs/images/wireguard.png) | ![Log of the webpage users](docs/images/users-log.png) |
+| **WireGuard:** interfaces and peers of every router, connected peers in green | **Log of the users:** who logged in and out, and what each user changed, day by day |
 
 ## Download and manual
 
@@ -31,8 +31,8 @@ Each [release on GitHub](https://github.com/Urajmal/mt-web-overseer/releases/lat
 
 | File | What it is |
 |---|---|
-| `mt-web_0.12.0-1_amd64.deb` | The Ubuntu package (amd64) |
-| `mt-web_0.12.0-1_amd64.deb.sig` | Its signature. Updates from the page install only signed packages |
+| `mt-web_0.12.1-1_amd64.deb` | The Ubuntu package (amd64) |
+| `mt-web_0.12.1-1_amd64.deb.sig` | Its signature. Updates from the page install only signed packages |
 | `SHA256SUMS` | Checksums of all files: `sha256sum -c --ignore-missing SHA256SUMS` checks the ones you downloaded |
 | `MikroTik-Web-Overseer-Manual.pdf` | All manuals below in one PDF |
 | `MikroTik-Web-Overseer.nfo` | One page: what it does, install, first steps |
@@ -44,10 +44,10 @@ What changed in each version: [CHANGELOG.md](CHANGELOG.md).
 
 ### With the package (easiest)
 
-`dist/` holds the package `mt-web_0.12.0-1_amd64.deb` and seven manuals. Copy the package to the server and run:
+`dist/` holds the package `mt-web_0.12.1-1_amd64.deb` and seven manuals. Copy the package to the server and run:
 
 ```
-sudo apt install ./mt-web_0.12.0-1_amd64.deb
+sudo apt install ./mt-web_0.12.1-1_amd64.deb
 sudo -u mt-web mt-web set-login
 sudo systemctl restart mt-web
 ```
@@ -59,7 +59,7 @@ No Rust and no build on the server. It sets up the same service, user, settings 
 | [docs/INSTALL-UBUNTU.md](docs/INSTALL-UBUNTU.md) | From your Windows PC to the first router, plus switching from `install.sh` |
 | [docs/FIRST-STEPS.md](docs/FIRST-STEPS.md) | After installing: the main login, more webpage users, the user on each router, the first router |
 | [docs/LETS-ENCRYPT.md](docs/LETS-ENCRYPT.md) | A trusted certificate, port forwarding, and what port 80 is for |
-| [docs/USERS-AND-UPDATES.md](docs/USERS-AND-UPDATES.md) | More users, each for chosen routers; export and import of all routers; OS Update of the server; updates from the page |
+| [docs/USERS-AND-UPDATES.md](docs/USERS-AND-UPDATES.md) | More users, each for chosen routers; the log of what each user did; export and import of all routers; OS Update of the server; updates from the page |
 | [docs/UPDATE-BACKUP-REMOVE.md](docs/UPDATE-BACKUP-REMOVE.md) | Update, go back, backup, restore |
 | [docs/UNINSTALL-UBUNTU.md](docs/UNINSTALL-UBUNTU.md) | Remove, purge, delete everything for good, clean up the firewall and routers, check nothing is left |
 | [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) | What you see, the command that shows the cause, the fix |

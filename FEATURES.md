@@ -89,6 +89,7 @@ Every feature of mt-overseer 0.4.0, and of its finished local branches, with its
 | Your own certificate for this webpage | done (0.2.0) | `mt-web use-cert` |
 | Webpage users with the groups full and read | done (0.5.0) | **Webpage users** |
 | Webpage users only for chosen routers, and the switch Webpage settings | done (0.7.0) | **Webpage users**, **Rights**. A new user gets no router by itself |
+| Log of what each webpage user did, by day: logins, logouts, users and rights, changes on routers | done (0.12.1) | **Webpage users**, **Log of the users**, and the button **Log** at each user |
 | Export and import of all routers with passwords, encrypted | done (0.7.0) | **Export and import**. Key made at the export, asked at the import |
 | OS Update: apt, new Ubuntu release, restart and shutdown of the server | done (0.7.0) | **OS Update**. Only with the Ubuntu package (helper mt-web-os.path) |
 | Small, medium and large cards, and a list of routers | done (0.7.0) | **Overview**, the buttons beside the search |

@@ -910,14 +910,32 @@ check(top().textContent.includes('No router is ticked') === false || top().query
 set('The same password again', 'viewer-password-1');
 await click('Add user', top);
 await closed();
-const added = await row('viewer');
+const added = await until('row viewer', () => all('#users tbody tr').find((r) => r.textContent.includes('viewer')));
 check(added.textContent.includes('Read') && added.textContent.includes(`4 of ${routerCount()}`) && all('#users tbody tr').length === 2, added.textContent);
+
+//# 26e2-user-log
+const lines = () => all('#user-log tbody tr:not(.day)');
+await until('added line', () => lines().some((r) => r.textContent.includes('webpage user added') && r.textContent.includes('viewer, group read')));
+check(all('#user-log .day').length >= 1 && /\d{4}$/.test(document.querySelector('#user-log .day').textContent), 'a line with the date');
+check(lines().every((r) => /^\d\d:\d\d:\d\d$/.test(r.cells[0].textContent)), 'every line has a time');
+check(lines().some((r) => r.textContent.includes('demologged in')), 'the login of demo');
+check(!all('#user-log td').some((c) => /router (answers again|does not answer)/.test(c.textContent)), 'only what users did');
+const pickIn = (id, v) => { const s = document.getElementById(id); s.value = v; s.dispatchEvent(new Event('change', { bubbles: true })); };
+pickIn('user-log-kind', 'routers');
+await until('routers only', () => lines().length && !lines().some((r) => r.textContent.includes('logged in')) && lines().some((r) => r.cells[3].textContent));
+pickIn('user-log-to', '2020-01-01');
+await until('no such day', () => lines().length === 1 && lines()[0].textContent === 'Nothing found');
+await click('Show all');
+await until('everything again', () => lines().some((r) => r.textContent.includes('logged in')));
+[...all('#users tbody tr').find((r) => r.textContent.includes('viewer')).querySelectorAll('button')].find((b) => b.textContent.trim() === 'Log').click();
+await until('one user', () => lines().length === 1 && lines()[0].textContent.includes('viewer, group read'));
+check(document.getElementById('user-log-who').value === 'viewer', 'the user is chosen');
 
 //# 26f-about
 await go('#/about', 'What is new');
 const aboutText = document.getElementById('view').textContent;
 check(document.querySelector('#nav a[aria-current]').getBoundingClientRect().bottom <= innerHeight, 'the open entry is in view');
-for (const x of ['MikroTik Web Overseer', '0.12.0', 'the script can be edited', 'Urajmal', 'The demo cannot be updated', 'new tab NAT', 'MIT License', 'github.com/Urajmal/mt-web-overseer', '/usr/share/doc/mt-web/copyright']) check(aboutText.includes(x), x);
+for (const x of ['MikroTik Web Overseer', '0.12.1', 'Log of the users', 'Urajmal', 'The demo cannot be updated', 'New section WireGuard', 'MIT License', 'github.com/Urajmal/mt-web-overseer', '/usr/share/doc/mt-web/copyright']) check(aboutText.includes(x), x);
 
 //# 26g-read-login
 await click('Log out');
@@ -959,6 +977,16 @@ await go('#/users', 'viewer');
 await click('Remove user', top);
 await closed();
 await until('gone', () => all('#users tbody tr').length === 1);
+await until('all that viewer did', () => ['webpage user added', 'webpage user removed'].every((x) => document.getElementById('user-log').textContent.includes(x)));
+
+//# 26l1-user-log-all
+await until('toast gone', () => !document.querySelector('.toast')?.checkVisibility()).catch(() => {});
+await click('Show all');
+await until('all users', () => all('#user-log tbody tr:not(.day)').length > 5);
+check(all('#user-log tbody tr').some((r) => r.textContent.includes('viewerlogged out')), 'the logout of viewer');
+check(document.documentElement.scrollWidth <= innerWidth, 'fits the window');
+
+//# 26l1b-log
 await go('#/log', 'webpage user removed');
 
 //# 26l2-log-download

@@ -24,7 +24,27 @@ These users log in to the webpage. They are not users of your routers. Each user
 - You cannot remove yourself or change your own rights.
 - The **main login** is the one set on the server with `sudo -u mt-web mt-web set-login`. It always has everything and cannot be removed in the page. If you forget its password, run the command again; the other users stay. The command lists them.
 - Users made with version 0.5.0 keep what they had: all routers, and the group full also the webpage settings.
-- The log has a column **User** that shows who did what.
+- The section **Log** of this webpage has a column **User** that shows who did what, together with everything else that happened.
+
+### Log of the users
+
+Below the list of users, **Log of the users** shows what every user of this webpage did, newest first. Each day has its own line with the date, and every entry has the time. Only users with **Webpage settings** see it.
+
+| Kind (**Show**) | What is in it |
+|---|---|
+| **Logins and logouts** | Who logged in, from which address, and who logged out. Also refused logins (the typed name is not saved, because people sometimes type their password there), and automatic logouts with the reason: not used for too long, the longest time of a login was over, password or rights changed, user removed |
+| **Users and rights** | Who added, changed or removed which user. For rights: group, webpage settings and routers before → after. Also a new main login set on the server |
+| **Changes on routers** | What a user changed on a router, with the old and the new value: rules, interfaces, WiFi, Basic settings, backups, RouterOS updates, restarts. Also added, changed, renamed and removed devices and clients |
+| **Settings of this webpage** | Certificate and port, size of the log, OS Update, updates of this program |
+
+- The button **Log** in the row of a user shows only this user: what they did, and what others did to them. A user that was removed stays in the choice **User** as long as the log has lines about them.
+- **From** and **To** choose the days. Both days are included. **Show all** clears every choice.
+- It shows the newest 300 entries that fit. Choose days to see older ones.
+- The list renews itself every 10 seconds. Times are in the time zone of your computer.
+- Passwords, keys and WiFi passphrases are never written into the log.
+- Only changes and logins are recorded, not which pages a user looks at. The exception is a WiFi passphrase that was shown.
+- When a browser is closed without **Log out**, the logout is written when the login runs out (30 minutes without use, if you did not change it). A restart of the program logs everybody out and writes no line for it.
+- The lines are part of the **Log** of this webpage, which keeps the newest 1000 lines. When you have several users, choose more there (up to 10000): **Log**, **Lines kept in this page's log**. Entries from before version 0.12.1 are shown too, with the details they had then.
 
 ## Export and import
 
@@ -106,4 +126,4 @@ From 0.5.1 on, the page asks `Urajmal/mt-web-overseer`. Version 0.5.0 asked `Ura
 
 - If `Urajmal/mt-web` exists: rename it with `gh repo rename mt-web-overseer -R Urajmal/mt-web`. GitHub then sends git and web visitors of the old name on to the new one. Never create a new repository called `mt-web` afterwards, or that stops.
 - If it does not exist: create `Urajmal/mt-web-overseer`, push the source, then publish with `bash packaging/release.sh --publish`.
-- A server that still runs 0.5.0 may not find the new name by itself. Install the current version by hand once, for example `sudo apt install ./mt-web_0.12.0-1_amd64.deb`. After that, **Check for updates** works.
+- A server that still runs 0.5.0 may not find the new name by itself. Install the current version by hand once, for example `sudo apt install ./mt-web_0.12.1-1_amd64.deb`. After that, **Check for updates** works.

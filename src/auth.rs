@@ -1,5 +1,6 @@
 //! Login, sessions and the lockout after wrong passwords.
 use crate::config::Limits;
+use crate::log::{LOGGED_OUT, MAIN_LOGIN};
 use crate::files::{private_dir, private_write, random};
 use argon2::password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString};
 use argon2::{Algorithm, Argon2, Params, Version};
@@ -169,6 +170,12 @@ struct State {
     wrong: HashMap<IpAddr, Vec<Instant>>,
     /// Tries refused during the current lock of an address.
     refused: HashMap<IpAddr, u64>,
+    /// Lines for the log: sessions that ended by themselves, and a new main login from the terminal.
+    events: Vec<Value>,
+}
+
+fn logged_out(user: &str, why: &str) -> Value {
+    json!({"action": LOGGED_OUT, "user": user, "notes": [why], "result": "ok"})
 }
 
 pub struct Auth {
@@ -200,9 +207,23 @@ impl Auth {
         let mut s = self.state.lock().unwrap();
         let stamp = std::fs::metadata(file(&self.dir)).ok().and_then(|m| Some((m.modified().ok()?, m.len())));
         if stamp.is_none() || stamp != s.stamp {
-            let State { accounts, sessions, .. } = &mut *s;
-            *accounts = read(&self.dir).unwrap_or_default();
-            sessions.retain(|_, x| accounts.contains(&x.account));
+            let by_page = s.stamp.is_none();
+            let State { accounts, sessions, events, .. } = &mut *s;
+            let before = std::mem::replace(accounts, read(&self.dir).unwrap_or_default());
+            if let (false, Some(old), Some(new)) = (by_page, before.first(), accounts.first()) {
+                if old != new {
+                    // Nobody of the page did this, even when a request of a user notices it.
+                    events.push(json!({"action": MAIN_LOGIN, "user": null, "notes": [format!("{}, with mt-web set-login", new.user)], "about": new.user, "result": "ok"}));
+                }
+            }
+            sessions.retain(|_, x| {
+                let stays = accounts.contains(&x.account);
+                if !stays {
+                    let known = accounts.iter().any(|a| a.user == x.account.user);
+                    events.push(logged_out(&x.account.user, if known { "the password or the rights were changed" } else { "the user was removed" }));
+                }
+                stays
+            });
             s.stamp = stamp;
         }
         s
@@ -267,7 +288,9 @@ impl Auth {
         self.expire(&mut s);
         if s.sessions.len() >= MAX_SESSIONS {
             let oldest = s.sessions.iter().min_by_key(|(_, x)| x.seen).map(|(k, _)| *k);
-            oldest.and_then(|k| s.sessions.remove(&k));
+            if let Some(x) = oldest.and_then(|k| s.sessions.remove(&k)) {
+                s.events.push(logged_out(&x.account.user, "too many logins at the same time"));
+            }
         }
         let now = Instant::now();
         s.sessions.insert(key(&id), Session { account, started: now, seen: now });
@@ -290,7 +313,25 @@ impl Auth {
     }
 
     fn expire(&self, s: &mut State) {
-        s.sessions.retain(|_, x| x.seen.elapsed() < self.limits.idle && x.started.elapsed() < self.limits.longest);
+        let State { sessions, events, .. } = s;
+        sessions.retain(|_, x| {
+            let why = if x.started.elapsed() >= self.limits.longest {
+                "the longest time of a login was over"
+            } else if x.seen.elapsed() >= self.limits.idle {
+                "not used for too long, or the browser was closed"
+            } else {
+                return true;
+            };
+            events.push(logged_out(&x.account.user, why));
+            false
+        });
+    }
+
+    /// What happened since the last call and nobody has logged yet.
+    pub fn events(&self) -> Vec<Value> {
+        let mut s = self.state();
+        self.expire(&mut s);
+        std::mem::take(&mut s.events)
     }
 
     /// Whose session it is, when it is valid. Only a request caused by the user keeps it alive.

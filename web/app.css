@@ -446,3 +446,9 @@ td.tools:has(button) { padding-right: 10px; }
 }
 @keyframes menu-in { from { opacity: 0; } }
 @keyframes menu-out { to { opacity: 0; } }
+
+/* 0.12.1: the log of the webpage users, with a line for each day */
+.log .day th { text-align: left; padding: 8px 10px 3px; font-size: 13px; color: var(--ink); background: var(--plane); }
+#user-log { grid-template-columns: minmax(0, 1fr); margin-block: 10px; }
+#user-log .scroll { max-height: 60vh; overflow: auto; }
+#user-log input[type=date] { width: auto; }

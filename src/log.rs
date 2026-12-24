@@ -5,6 +5,7 @@ use serde_json::{json, Value};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::cell::RefCell;
+use std::collections::BTreeSet;
 use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -12,6 +13,10 @@ use std::time::{SystemTime, UNIX_EPOCH};
 pub const SIZES: [usize; 5] = [1000, 2000, 3000, 5000, 10000];
 /// How many lines a search hands out.
 const SHOWN: usize = 300;
+
+/// A session that ended without the button Log out.
+pub const LOGGED_OUT: &str = "logged out automatically";
+pub const MAIN_LOGIN: &str = "main login set on the server";
 
 thread_local! {
     /// The user whose request this thread is answering.
@@ -21,9 +26,14 @@ thread_local! {
 /// Until this is dropped, entries written by this thread name the user.
 pub struct Acting(());
 
-pub fn acting(user: &str) -> Acting {
-    USER.set(Some(user.into()));
+pub fn acting(user: Option<String>) -> Acting {
+    USER.set(user);
     Acting(())
+}
+
+/// The user of this thread, to hand on to a thread that goes on with the work.
+pub fn user() -> Option<String> {
+    USER.with_borrow(Clone::clone)
 }
 
 impl Drop for Acting {
@@ -93,7 +103,7 @@ impl Log {
     /// Adds the time to `entry` and writes it. A log that cannot be written never stops the work itself.
     pub fn add(&self, entry: Value) {
         let mut line = json!({"time": utc_now()});
-        if let Some(user) = USER.with_borrow(Clone::clone) {
+        if let Some(user) = user() {
             line["user"] = user.into();
         }
         line.as_object_mut().unwrap().extend(entry.as_object().cloned().unwrap_or_default());
@@ -132,6 +142,33 @@ impl Log {
         json!({"lines": found, "count": count, "keep": s.keep, "stored": s.lines.min(s.keep), "sizes": SIZES})
     }
 
+    /// What the users of this page did, newest first, and the names of all users in the log.
+    pub fn history(&self, want: &Wanted) -> Value {
+        let s = self.state.lock().unwrap();
+        let text = std::fs::read_to_string(&self.file).unwrap_or_default();
+        let (mut found, mut count, mut names) = (Vec::new(), 0, BTreeSet::new());
+        for line in kept(&text, s.keep).into_iter().rev() {
+            let Ok(mut v) = serde_json::from_str::<Value>(line) else { continue };
+            let Some(kind) = user_kind(&v) else { continue };
+            names.extend(["user", "about"].iter().filter_map(|k| v[*k].as_str()).map(String::from));
+            let time = v["time"].as_str().unwrap_or("");
+            // Times are all UTC in the same format, so they compare as text.
+            if (!want.user.is_empty() && v["user"] != want.user && v["about"] != want.user)
+                || (!want.kind.is_empty() && kind != want.kind)
+                || time < want.from
+                || (!want.to.is_empty() && time >= want.to)
+            {
+                continue;
+            }
+            count += 1;
+            if found.len() < SHOWN {
+                v["kind"] = kind.into();
+                found.push(v);
+            }
+        }
+        json!({"lines": found, "count": count, "keep": s.keep, "names": names})
+    }
+
     /// The newest `max` lines, oldest first, for the download.
     pub fn last(&self, max: usize, keep: &dyn Fn(&Value) -> bool) -> Value {
         let s = self.state.lock().unwrap();
@@ -150,6 +187,34 @@ impl Log {
         s.lines = rest.len();
         Ok(())
     }
+}
+
+/// Which lines of the user log are asked for. An empty text asks for all.
+pub struct Wanted<'a> {
+    /// Who did it, or whom it was done to.
+    pub user: &'a str,
+    pub kind: &'a str,
+    /// UTC times as in the log. `to` itself is no longer included.
+    pub from: &'a str,
+    pub to: &'a str,
+}
+
+/// The kind of a line in the user log: `login`, `users`, `routers` or `webpage`. `None`: no user did this.
+fn user_kind(v: &Value) -> Option<&'static str> {
+    let action = v["action"].as_str().unwrap_or("");
+    if ["login", "logout", LOGGED_OUT].contains(&action) {
+        return Some("login");
+    }
+    if action.starts_with("webpage user ") || action == MAIN_LOGIN {
+        return Some("users");
+    }
+    // A reload by a user can be what notices this, but the user did not cause it.
+    if !v["user"].is_string() || action == "router answers again" || action == "router does not answer" {
+        return None;
+    }
+    let of_routers = ["RouterOS update", "Firmware upgrade", "update queue", "client ", "routers ", "WireGuard hub"];
+    let routers = ["device", "client", "table"].iter().any(|k| v[*k].is_string()) || of_routers.iter().any(|a| action.starts_with(a));
+    Some(if routers { "routers" } else { "webpage" })
 }
 
 /// The lines to keep. Strangers can cause failed logins, so when there are too many lines, the oldest failed logins go

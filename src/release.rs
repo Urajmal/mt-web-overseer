@@ -173,7 +173,9 @@ impl App {
         self.log.add(json!({"action": "webpage update started", "notes": [notes], "result": "ok"}));
         let app = self.clone();
         let version = version.to_string();
+        let user = crate::log::user();
         std::thread::spawn(move || {
+            let _acting = crate::log::acting(user);
             let done = app.hand_over(&files);
             if let Err(e) = &done {
                 app.log.add(json!({"action": "webpage update", "notes": [format!("to {version}")], "result": e}));

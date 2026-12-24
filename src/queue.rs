@@ -140,10 +140,11 @@ impl App {
     }
 
     pub(crate) fn set_hub(&self, hub: &str) -> Res<Value> {
-        if hub != "none" {
-            self.device(hub)?;
+        let name = if hub == "none" { "none".to_string() } else { self.device(hub)?.0.name };
+        let was = self.update(|data| std::mem::replace(&mut data.hub, hub.into()))?;
+        if was != hub {
+            self.log.add(json!({"action": "WireGuard hub chosen", "notes": [name], "result": "ok"}));
         }
-        self.update(|data| data.hub = hub.into())?;
         Ok(json!({}))
     }
 
@@ -211,7 +212,8 @@ impl App {
         let order: Vec<String> = todo.iter().map(|s| format!("{} / {} {} → {}", text(s, "client"), text(s, "name"), text(s, "from"), text(s, "to"))).collect();
         self.log.add(json!({"action": format!("{} started", title(kind)), "notes": order, "result": "ok"}));
         let app = self.clone();
-        std::thread::spawn(move || app.run_queue(&run, kind));
+        let user = crate::log::user();
+        std::thread::spawn(move || app.run_queue(&run, kind, user));
         Ok(self.queue.view())
     }
 
@@ -251,7 +253,7 @@ impl App {
     }
 
     /// `run` is the queue this thread belongs to. While it looks at the last router again, a new one may have started.
-    fn run_queue(&self, run: &str, kind: &str) {
+    fn run_queue(&self, run: &str, kind: &str, user: Option<String>) {
         loop {
             let next = self.queue.change(|q| {
                 if q["run"] != run {
@@ -265,6 +267,8 @@ impl App {
             });
             let Some(step) = next else { break };
             let id = text(&step, "device");
+            // The log names who started the update, but not for the checks at the end.
+            let acting = crate::log::acting(user.clone());
             let result = catch_unwind(AssertUnwindSafe(|| self.update_one(&step, kind))).unwrap_or_else(|_| fail(500, "local", "Internal error"));
             // Without an answer nobody knows whether the router did it.
             let bad = if result.as_ref().is_err_and(|(_, e)| e["kind"] == "unknown") { "unknown" } else { "failed" };
@@ -286,6 +290,7 @@ impl App {
                 Err(e) => self.queue.set(id, bad, e),
             }
             self.jobs.lock().unwrap().remove(id);
+            drop(acting);
             // The cards show the new version soon.
             let _ = self.check(id);
             let _ = self.check_update(id);

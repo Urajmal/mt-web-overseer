@@ -1714,6 +1714,7 @@ async function usersView(view, mine) {
         close();
         toast(said);
         show();
+        log.load();
       } catch (e) { problem.replaceChildren(errorBanner(e)); }
     }), danger ? 'danger' : 'primary');
     body.append(...kids, problem);
@@ -1771,15 +1772,92 @@ async function usersView(view, mine) {
     h('td', { class: 'tight' }, badge(GROUPS[u.group][0], u.group === 'full' ? 'warn' : 'good')),
     h('td', null, routersOf(u)),
     h('td', { class: 'tools' }, button('Password', 'lock', () => password(u), 'small'), ' ',
+      button('Log', 'list', () => log.of(u.user), 'small'), ' ',
       !u.main && !u.you && [button('Rights', 'users', () => group(u), 'small'), ' ', iconButton(`Remove ${u.user}`, 'trash', () => remove(u), 'del')]))));
+  const log = userLog(mine);
   show();
+  repeat(10000, log.load);
   view.replaceChildren(
     h('div', { class: 'bar' }, h('span', { class: 'muted' }, 'These users can log in to this webpage. They are not users of your routers.'), h('div', { class: 'grow' }), button('Add user', 'plus', add, 'primary')),
     h('div', { class: 'card scroll' }, h('table', { id: 'users' }, h('thead', null, h('tr', null, ['Username', 'Group', 'Routers', ''].map((x) => h('th', null, x)))), list)),
+    log.el,
     h('div', { class: 'card part' }, h('dl', { class: 'left' }, Object.values(GROUPS).map(([k, v]) => [h('dt', null, k), h('dd', null, v)]),
       h('dt', null, 'Webpage settings'), h('dd', null, `${ADMIN_TEXT}. Only for the group full`),
       h('dt', null, 'New user'), h('dd', null, 'Gets no router by itself: tick the routers when you add the user. A router that a user without the webpage settings adds is given to that user'),
       h('dt', null, 'Main login'), h('dd', null, 'Set on the server with ', h('span', { class: 'mono' }, 'sudo -u mt-web mt-web set-login'), '. It always has everything and cannot be removed, so you can always get in'))));
+  return log.load();
+}
+
+const USER_LOG = { '': 'Everything', login: 'Logins and logouts', users: 'Users and rights', routers: 'Changes on routers', webpage: 'Settings of this webpage' };
+
+/** What a user did, in words. */
+function userDid(e) {
+  if (e.action === 'login') return e.result === 'ok' ? 'logged in' : 'login refused';
+  if (e.action === 'logout') return 'logged out';
+  return logAction(e);
+}
+
+/** The section "Log of the users": who logged in and out, and what each user changed, day by day. */
+function userLog(mine) {
+  const body = h('tbody');
+  const count = h('span', { class: 'muted' });
+  const problem = h('div');
+  const who = h('select', { id: 'user-log-who' }, h('option', { value: '' }, 'All users'));
+  const kind = h('select', { id: 'user-log-kind' }, Object.entries(USER_LOG).map(([k, v]) => h('option', { value: k }, v)));
+  const from = h('input', { type: 'date', id: 'user-log-from' });
+  const to = h('input', { type: 'date', id: 'user-log-to' });
+  /** The start of a chosen day on this computer, `days` later, as the UTC time of the log. */
+  const day = (input, days) => {
+    const [y, m, d] = input.value.split('-').map(Number);
+    return y ? `${new Date(y, m - 1, d + days).toISOString().slice(0, 19)}Z` : '';
+  };
+  let asked = 0;
+  let shown = '';
+  const load = async () => {
+    const me = ++asked;
+    try {
+      const v = await api('GET', `users/log?${new URLSearchParams({ user: who.value, kind: kind.value, from: day(from, 0), to: day(to, 1) })}`);
+      if (mine !== visit || me !== asked) return;
+      problem.replaceChildren();
+      const text = JSON.stringify(v);
+      if (text === shown) return;
+      shown = text;
+      const names = [...new Set([...v.names, who.value])].filter(Boolean).sort((a, b) => a.localeCompare(b));
+      const chosen = who.value;
+      who.replaceChildren(h('option', { value: '' }, 'All users'), ...names.map((n) => h('option', { value: n }, n)));
+      who.value = chosen;
+      count.textContent = v.count > v.lines.length ? `newest ${v.lines.length} of ${v.count}, choose days to see older ones` : `${v.count} ${v.count === 1 ? 'entry' : 'entries'}`;
+      let last = '';
+      body.replaceChildren(...v.lines.flatMap((e) => {
+        const [date, time] = localTime(e.time).split(' ');
+        const head = date !== last && h('tr', { class: 'day' }, h('th', { colSpan: 6, scope: 'rowgroup' }, new Date(e.time).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })));
+        last = date;
+        return [head, h('tr', null, h('td', { class: 'tight' }, time), h('td', null, e.user ? h('strong', null, e.user) : h('span', { class: 'muted' }, e.action === 'login' ? 'unknown' : 'server')),
+          h('td', null, userDid(e)), h('td', null, [e.client, e.device].filter(Boolean).join(' / ')), h('td', null, logDetails(e)),
+          h('td', null, e.result === 'ok' ? badge('ok', 'good', 'check') : h('span', { class: 'bad-text' }, e.result)))].filter(Boolean);
+      }));
+      if (!v.lines.length) body.append(h('tr', null, h('td', { class: 'empty', colSpan: 6 }, 'Nothing found')));
+    } catch (e) {
+      if (mine === visit) problem.replaceChildren(errorBanner(e));
+    }
+  };
+  for (const x of [who, kind, from, to]) x.addEventListener('change', load);
+  const pick = (label, input) => h('label', { class: 'pick', htmlFor: input.id }, label, input);
+  const el = h('section', { class: 'card part', id: 'user-log' },
+    h('div', { class: 'bar' }, h('h2', null, 'Log of the users'), count, h('div', { class: 'grow' }),
+      pick('User', who), pick('Show', kind), pick('From', from), pick('To', to),
+      button('Show all', null, () => { for (const x of [who, kind, from, to]) x.value = ''; return load(); }, 'small')),
+    problem,
+    h('div', { class: 'scroll' }, h('table', { class: 'log' }, h('thead', null, h('tr', null, ['Time', 'User', 'What', 'Router', 'Details', 'Result'].map((x) => h('th', null, x)))), body)),
+    h('p', { class: 'muted' }, 'Times are in the time zone of this computer. These lines are part of the Log of this webpage, and the number of lines it keeps is chosen there.'));
+  /** Only one user: what this user did, and what others did to this user. */
+  const of = (name) => {
+    if (![...who.options].some((o) => o.value === name)) who.append(h('option', { value: name }, name));
+    who.value = name;
+    el.scrollIntoView({ block: 'start' });
+    return load();
+  };
+  return { el, load, of };
 }
 
 // ---- export and import of all routers ----

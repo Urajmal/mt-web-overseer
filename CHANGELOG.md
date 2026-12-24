@@ -3,6 +3,12 @@
 All published and unpublished versions of MikroTik Web Overseer (`mt-web`), newest first.
 Made from `packaging/debian/changelog` by `packaging/changelog-md.sh`. Do not edit by hand.
 
+## 0.12.1 (2026-12-24)
+
+- Webpage users: new section "Log of the users". It shows day by day, with the time, who logged in and out, who added, changed or removed a user, and what each user changed on the routers and on this webpage.
+- Webpage users: the button Log at a user shows only what this user did and what was done to this user. The log can be limited to days and to a kind.
+- The log also has: automatic logouts and their reason, rights before and after a change, what was changed in the settings of a device, renamed clients, the chosen WireGuard hub, a new main login set on the server, and who started a RouterOS update.
+
 ## 0.12.0 (2026-12-24)
 
 - Basic settings: IP services is a table with the columns Service and Status, a green On or a red Off.

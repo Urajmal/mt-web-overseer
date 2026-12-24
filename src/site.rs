@@ -400,7 +400,10 @@ impl App {
         let want = s.saved.clone();
         drop(s);
         let app = self.clone();
+        // Nobody, when the program renews the certificate by itself.
+        let user = crate::log::user();
         std::thread::spawn(move || {
+            let _acting = crate::log::acting(user);
             let work = std::panic::AssertUnwindSafe(|| app.fetch_cert(&want));
             let done = std::panic::catch_unwind(work).unwrap_or_else(|_| Err("The program made a mistake. journalctl -u mt-web shows more".into()));
             let note = format!("for {}{}", want.domain, if want.staging { ", test system" } else { "" });
