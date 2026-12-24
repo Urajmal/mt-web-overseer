@@ -31,8 +31,8 @@ Each [release on GitHub](https://github.com/Urajmal/mt-web-overseer/releases/lat
 
 | File | What it is |
 |---|---|
-| `mt-web_0.11.0-1_amd64.deb` | The Ubuntu package (amd64) |
-| `mt-web_0.11.0-1_amd64.deb.sig` | Its signature. Updates from the page install only signed packages |
+| `mt-web_0.12.0-1_amd64.deb` | The Ubuntu package (amd64) |
+| `mt-web_0.12.0-1_amd64.deb.sig` | Its signature. Updates from the page install only signed packages |
 | `SHA256SUMS` | Checksums of all files: `sha256sum -c --ignore-missing SHA256SUMS` checks the ones you downloaded |
 | `MikroTik-Web-Overseer-Manual.pdf` | All manuals below in one PDF |
 | `MikroTik-Web-Overseer.nfo` | One page: what it does, install, first steps |
@@ -44,10 +44,10 @@ What changed in each version: [CHANGELOG.md](CHANGELOG.md).
 
 ### With the package (easiest)
 
-`dist/` holds the package `mt-web_0.11.0-1_amd64.deb` and seven manuals. Copy the package to the server and run:
+`dist/` holds the package `mt-web_0.12.0-1_amd64.deb` and seven manuals. Copy the package to the server and run:
 
 ```
-sudo apt install ./mt-web_0.11.0-1_amd64.deb
+sudo apt install ./mt-web_0.12.0-1_amd64.deb
 sudo -u mt-web mt-web set-login
 sudo systemctl restart mt-web
 ```
@@ -236,6 +236,7 @@ Backups hold passwords and keys. The program never deletes them by itself, so lo
 - **Log size:** at the top of the Log page, "Lines kept in this page's log" offers 1,000 (the default), 2,000, 3,000, 5,000 or 10,000. A smaller number asks first, then deletes the oldest lines at once. The search looks only at the kept lines. After an update from a version that kept 5,000 lines, the log is cut to 1,000 at the first start unless you choose more. This is not the router setting "Lines kept in memory" under Basic settings.
 - **Routers that cannot be reached:** a red number next to **Overview** in the menu counts them, on every page. Point at it to read why. Pages that show several routers no longer put a red bar for each of them.
 - **Cards:** all cards have the same size and fill the window; Small, Medium and Large choose how much is on them. The client and the location are the small line under the name. Each card has **Connect**, then **Restart**, **Shutdown**, **Device settings**, **Copy address**, **Rename** (the router's name, System > Identity) and **Remove** (from this page only; nothing changes on the router). **List** shows one table per client, and there a client can be renamed or removed.
+- **Online and Offline:** the two buttons beside the search of the Overview show only the routers that are online, or only those that are not. They work together with the search and the filters at the top right, and each shows how many routers it has. Click the same button again to see all. Offline also shows routers marked **problem**, which answer with an error; a router that is still being checked is in neither.
 - **Restart and Shutdown** ask first and are written to the log. They are off while a router does not answer. A router that was shut down cannot be switched on from here: somebody has to unplug its power and plug it in again.
 - **Filters:** client, location, device type (Router, Access point, Switch) and device, on every page about routers. Devices with the same name are one entry, for example `L009UiGS-2HaxD (2)`, and it shows all of them. The type is set in **Device settings**.
 - **The chosen router** stands next to the name of every section, with its client and location.
@@ -244,7 +245,7 @@ Backups hold passwords and keys. The program never deletes them by itself, so lo
 - **WireGuard:** the tab **WireGuard** shows the WireGuard interface of every router with its port, MTU, tunnel address and public key; the tab **Peers** shows its peers. Both can be changed. A peer with a handshake in the last 3 minutes is connected, and its line is green. The others stay white, also a peer that is merely silent because it has nothing to send and no keepalive. The list is refreshed every 20 seconds. Private and preshared keys are never sent to the page or written to the log; a preshared key can only be replaced. RouterOS 6 has no WireGuard.
 - **Deleting files:** the bin on the page **Files** deletes a file on the router, after a question and without undo. Folders cannot be deleted here.
 - **Basic settings:** tick the routers first. **Enable** and **Disable** (IP services, Cloud, RoMON, TCP SynCookies) run at once and without a question; the table at the bottom shows the result for each router. **Push** and **Push all** (NTP client, Logging, User, SI address list) ask first.
-  - The service that this page uses on a router is never turned off. `api-ssl` and `www-ssl` get a certificate when they have none. For the ticked routers the page reads which services are on and shows only the button that changes something; both, when the routers differ or one does not answer. A service that is turned on keeps its address limit, and the result says so when there is none: then limit it in the firewall or under IP > Services.
+  - The service that this page uses on a router is never turned off. `api-ssl` and `www-ssl` get a certificate when they have none. For the ticked routers the page reads which services are on and shows them in a table: a green **On**, a red **Off**, or for example `On: 1 of 2` when the routers differ. Every line has both buttons, and only one that changes something is highlighted and can be clicked; both, when the routers differ or one does not answer. A service that is turned on keeps its address limit, and the result says so when there is none: then limit it in the firewall or under IP > Services.
   - **Cloud, Enable** sets `ddns-enabled=yes`, the update interval from the box (5m) and `update-time=yes`, then runs Force Update. **Disable** sets `ddns-enabled=auto` (`no` on versions before 7.17) and removes the interval. It is refused for a router that this page reaches by its Cloud address.
   - **SI address list:** the script can be edited before it is pushed. The text is kept for the next time only when a user with **Webpage settings** pushed it. **Original** puts the original one back.
 - **Resources** shows System > Resources of every router. **DHCP client** (a tab of **DHCP, DNS & Routes**) only shows data; change it in WinBox.

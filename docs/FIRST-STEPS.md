@@ -202,7 +202,8 @@ Every change shows the old and new values first and is sent only after a second 
 - **NAT rules**: menu **Firewall**, tab **NAT**, blue button **New NAT Rule**. The arrows move a rule up or down, because the router checks rules from top to bottom.
 - **WireGuard interfaces**: menu **WireGuard**, tab **WireGuard**. It shows the port, MTU, tunnel address and public key on each router. The router makes the keys of a new interface itself. Then give the interface an IP address under **Addresses**.
 - **Peers** of WireGuard: menu **WireGuard**, tab **Peers**. A green line is connected: its last handshake is at most 3 minutes old. A white line is not. A peer without a **Keepalive** turns white when it has nothing to send, so set `25s` on the side that should stay connected.
-- **IP services**: menu **Basic settings**, tick a router. Each service has only the button that changes something, **Enable** or **Disable**. The service that this page uses stays on.
+- **IP services**: menu **Basic settings**, tick a router. The table shows each service with its status, a green **On** or a red **Off**. Of the two buttons **Enable** and **Disable**, the coloured one can be clicked. The service that this page uses stays on.
+- **Online** and **Offline**: menu **Overview**, beside the search. They show only the routers that answer, or only those that do not. Both follow the filters at the top right. Click the same button again to see all routers.
 
 When a router has moved to WireGuard, open its **Device settings**, enter its tunnel address and put `WireGuard` into **Connection label**. Until you do, the page keeps using the old address, and the card has no mark **WG**.
 

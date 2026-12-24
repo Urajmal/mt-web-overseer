@@ -5,7 +5,7 @@
   | |  | | | |     \ V  V /  __/ |_) |
   |_|  |_| |_|      \_/\_/ \___|_.__/   O V E R S E E R
 
-     One webpage for all your MikroTik routers  -  v0.11.0
+     One webpage for all your MikroTik routers  -  v0.12.0
 ===========================================================================
  Author ......: Urajmal (github.com/Urajmal)
  Platform ....: Ubuntu Server 22.04 / 24.04 / 26.04 / 26.10, amd64 (.deb)
@@ -27,10 +27,10 @@
  time or a queue. HTTPS with its own certificate or Let's Encrypt.
 
 [ INSTALL ]  (INSTALL-UBUNTU.md, about ten minutes)
- scp mt-web_0.11.0-1_amd64.deb SHA256SUMS YOU@SERVER:~/
+ scp mt-web_0.12.0-1_amd64.deb SHA256SUMS YOU@SERVER:~/
  ssh YOU@SERVER
  sha256sum -c --ignore-missing SHA256SUMS
- sudo apt install ./mt-web_0.11.0-1_amd64.deb
+ sudo apt install ./mt-web_0.12.0-1_amd64.deb
 
 [ FIRST STEPS ]  (FIRST-STEPS.md)
  1. Main login ......... sudo -u mt-web mt-web set-login

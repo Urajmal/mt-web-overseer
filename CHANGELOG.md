@@ -3,6 +3,12 @@
 All published and unpublished versions of MikroTik Web Overseer (`mt-web`), newest first.
 Made from `packaging/debian/changelog` by `packaging/changelog-md.sh`. Do not edit by hand.
 
+## 0.12.0 (2026-12-24)
+
+- Basic settings: IP services is a table with the columns Service and Status, a green On or a red Off.
+- Basic settings: every line of IP services has both buttons, Enable and Disable, and the one that can be clicked is highlighted.
+- Overview: the buttons Online and Offline show only those routers, within the filters at the top right. A second click shows all again.
+
 ## 0.11.0 (2026-12-24)
 
 - New section WireGuard with the tabs WireGuard and Peers. Both can be changed. Connected peers have a green line: their last handshake is at most 3 minutes old. Private and preshared keys are never shown.

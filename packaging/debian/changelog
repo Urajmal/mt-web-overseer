@@ -1,3 +1,14 @@
+mt-web (0.12.0-1) unstable; urgency=medium
+
+  * Basic settings: IP services is a table with the columns Service and
+    Status, a green On or a red Off.
+  * Basic settings: every line of IP services has both buttons, Enable and
+    Disable, and the one that can be clicked is highlighted.
+  * Overview: the buttons Online and Offline show only those routers, within
+    the filters at the top right. A second click shows all again.
+
+ -- mt-web local build <root@localhost>  Thu, 24 Dec 2026 16:00:00 +0100
+
 mt-web (0.11.0-1) unstable; urgency=medium
 
   * New section WireGuard with the tabs WireGuard and Peers. Both can be

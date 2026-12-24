@@ -51,7 +51,7 @@ const NAMES = {
 const NUMERIC = new Set(['distance', 'packets', 'bytes', 'rx', 'tx', 'size', 'run-count', 'pvid', 'vlan-id', 'mtu']);
 const TIGHT = new Set(['mac-address', 'address', 'since', 'last-started', 'next-run', 'last-modified', 'creation-time', 'interval', 'name', 'last-handshake']);
 
-const state = { full: false, admin: false, size: localStorage.getItem('cards') || 'large', user: '', sections: [], clients: [], devices: [], tab: {}, filter: '', traffic: new Map(), polled: {}, v6: new Set(), picked: new Set(), client: '', place: '', type: '', same: '' };
+const state = { full: false, admin: false, size: localStorage.getItem('cards') || 'large', user: '', sections: [], clients: [], devices: [], tab: {}, filter: '', answers: '', traffic: new Map(), polled: {}, v6: new Set(), picked: new Set(), client: '', place: '', type: '', same: '' };
 let visit = 0; // grows with every navigation, so late answers for an old view are dropped
 
 // ---- small helpers ----
@@ -976,7 +976,8 @@ function overview(view, mine) {
   const devices = inView();
   const listed = !full && state.size === 'list';
   const slots = new Map(devices.map((d) => [d.id, h(listed ? 'tr' : 'section', { 'aria-label': d.name })]));
-  const known = new Map();
+  // Starts with what the last visit knew, so that the filter Online or Offline works at once.
+  const known = new Map(state.known);
   let now = 0;
   let after = () => {};
   const refresh = async () => {
@@ -1000,7 +1001,7 @@ function overview(view, mine) {
         .map((x) => h('a', { class: 'card tile', href: link(x.key, d.id) }, icon(x.icon), x.title))));
   } else {
     const count = h('strong');
-    const none = h('p', { class: 'empty muted' }, 'No router matches the search and the filters.');
+    const none = h('p', { class: 'empty muted' });
     // The cards of all clients are in one grid, so that every card has the same size. Only the list has a heading per client.
     const byClient = state.clients.flatMap((c) => devices.filter((d) => d.client === c.id));
     const groups = !listed ? [] : state.clients.map((c) => {
@@ -1016,18 +1017,35 @@ function overview(view, mine) {
       return state.filter.toLowerCase().split(/\s+/).every((w) => text.includes(w));
     };
     const shown = () => devices.filter((d) => !slots.get(d.id).hidden);
+    // Offline is every router with the red badge, also one that answers with an error. One that is still being checked is in neither.
+    const isOn = (d) => stateOf(known.get(d.id)) === 'online';
+    const isOff = (d) => ['offline', 'problem'].includes(stateOf(known.get(d.id)));
+    const answers = [['online', 'Online', isOn], ['offline', 'Offline', isOff]].map(([k, title, test]) => {
+      const n = h('span', { class: 'n' });
+      const el = h('button', { type: 'button', class: `btn small answers-${k}`, onclick: () => { state.answers = state.answers === k ? '' : k; after(); } }, h('i', { class: 'dot' }), title, n);
+      return { k, test, n, el };
+    });
     const test = button('Test all', 'plug', () => testDevices(state.picked.size ? devices.filter((d) => state.picked.has(d.id)) : shown()));
     state.onPick = () => { test.lastChild.textContent = state.picked.size ? `Test selected (${state.picked.size})` : 'Test all'; };
     after = () => {
-      for (const d of devices) slots.get(d.id).hidden = !matches(d);
+      const found = devices.filter(matches);
+      const only = answers.find((a) => a.k === state.answers);
+      for (const d of devices) slots.get(d.id).hidden = !matches(d) || !!(only && !only.test(d));
+      for (const a of answers) {
+        a.n.textContent = found.filter(a.test).length;
+        a.el.setAttribute('aria-pressed', String(a === only));
+        a.el.title = a === only ? 'Click again to show all routers' : `Show only the routers that are ${a.k}`;
+      }
       for (const g of groups) {
         const list = g.own.filter((d) => !slots.get(d.id).hidden);
         // A client without any device stays visible, so that it can be renamed or removed.
-        g.el.hidden = !list.length && (g.own.length > 0 || state.filter !== '' || filtered());
+        g.el.hidden = !list.length && (g.own.length > 0 || state.filter !== '' || !!only || filtered());
         g.n.textContent = `${g.own.length} ${g.own.length === 1 ? 'router' : 'routers'}`;
       }
       none.hidden = shown().length > 0;
-      count.textContent = `${shown().filter((d) => stateOf(known.get(d.id)) === 'online').length} of ${shown().length} online`;
+      none.textContent = only && found.length ? `No router is ${only.k} here.` : 'No router matches the search and the filters.';
+      // Counted before Online or Offline is applied, so the figure stays the same.
+      count.textContent = `${found.filter(isOn).length} of ${found.length} online`;
     };
     for (const id of state.picked) if (!slots.has(id)) state.picked.delete(id);
     state.onPick();
@@ -1040,7 +1058,7 @@ function overview(view, mine) {
     const sizes = h('div', { class: 'segmented', role: 'group', 'aria-label': 'Size of the cards' }, SIZES.map(([k, title, ic]) =>
       h('button', { type: 'button', class: `btn small ${k}`, 'aria-pressed': String(state.size === k), title: k === 'list' ? 'One line per router' : `${title} cards`,
         onclick: () => { state.size = k; localStorage.setItem('cards', k); render(); } }, icon(ic), title)));
-    view.replaceChildren(h('div', { class: 'bar' }, search, count, h('div', { class: 'grow' }), sizes, test, state.full ? button('Add device', 'plus', () => deviceForm(), 'primary') : ''),
+    view.replaceChildren(h('div', { class: 'bar' }, search, h('div', { class: 'segmented answers', role: 'group', 'aria-label': 'Show online or offline routers' }, answers.map((a) => a.el)), count, h('div', { class: 'grow' }), sizes, test, state.full ? button('Add device', 'plus', () => deviceForm(), 'primary') : ''),
       notice,
       ...(listed ? groups.map((g) => g.el) : [h('div', { class: `cards ${state.size}` }, byClient.map((d) => slots.get(d.id)))]), none);
   }
@@ -1377,7 +1395,7 @@ async function basicView(view, mine) {
   };
   const missing = { ntp: () => !read().ntp.length, script: () => !source.value.trim(), user: () => !read().user || !(secret.value || saved.password) };
 
-  const results = h('tbody');
+  const results = h('tbody', { id: 'results' });
   const box = h('div', { class: 'card scroll', hidden: true }, h('table', null, h('thead', null, h('tr', null, ['Device', 'Setting', 'Result', ''].map((x) => h('th', null, x)))), results));
   // One after the other: a router takes only one change at a time.
   let last = Promise.resolve();
@@ -1429,22 +1447,22 @@ async function basicView(view, mine) {
   });
   // Which services are on, by router. A router is asked when it is ticked, and again after a change.
   const services = new Map();
-  const lines = new Map(BASIC_SERVICES.map((n) => [n, { note: h('small', { class: 'muted' }), pair: pair(n, 'service', () => ({ service: n })) }]));
+  const lines = new Map(BASIC_SERVICES.map((n) => [n, { status: h('td', { class: 'tight' }), pair: pair(n, 'service', () => ({ service: n })) }]));
   const paintServices = () => {
     const list = picked();
-    for (const [n, { note, pair: [enable, disable] }] of lines) {
+    for (const [n, { status, pair: [enable, disable] }] of lines) {
       const known = list.filter((d) => services.get(d.id)?.[n] !== undefined);
       const on = known.filter((d) => services.get(d.id)[n]);
       const waiting = list.some((d) => services.get(d.id) === null);
       const unsure = known.length < list.length;
-      // Only the button that would change something. Both, when the ticked routers differ or one did not say.
-      enable.hidden = list.length > 0 && !unsure && on.length === known.length;
-      disable.hidden = list.length > 0 && !unsure && !on.length;
+      // Both buttons are always there. Only one that would change something can be clicked: both, when the ticked routers differ or one did not say.
       const own = !unsure && on.length > 0 && on.every((d) => OWN_SERVICE[d.proto] === n);
-      disable.disabled = !state.full || !list.length || own;
+      enable.disabled = !state.full || !list.length || (!unsure && on.length === known.length);
+      disable.disabled = !state.full || !list.length || (!unsure && !on.length) || own;
       disable.title = own ? 'This page uses the service on this router, so it stays on' : '';
-      note.textContent = !list.length ? '' : !known.length ? (waiting ? '…' : 'unknown') : unsure ? `on: ${on.length} of ${known.length} known`
-        : on.length === known.length ? (list.length > 1 ? 'all on' : 'on') : on.length ? `on: ${on.length} of ${list.length}` : list.length > 1 ? 'all off' : 'off';
+      status.replaceChildren(!list.length ? h('span', { class: 'muted' }, '–') : !known.length ? badge(waiting ? '…' : 'Unknown')
+        : unsure ? badge(`On: ${on.length} of ${known.length} known`, 'warn')
+          : on.length === known.length ? badge('On', 'good') : on.length ? badge(`On: ${on.length} of ${list.length}`, 'warn') : badge('Off', 'bad'));
     }
   };
   const loadServices = (list) => Promise.all(list.map(async (d) => {
@@ -1474,7 +1492,8 @@ async function basicView(view, mine) {
     part('Push to', 'Tick the routers to change', h('div', { class: 'ticks', id: 'push-to' }, boxes), count, tickAll('#push-to input')),
     h('div', { class: 'parts' },
       h('div', { class: 'column' },
-        part('IP services', 'IP > Services', [h('div', { class: 'switches' }, [...lines].map(([n, l]) => h('div', null, h('span', null, n, ' ', l.note), l.pair))),
+        part('IP services', 'IP > Services', [h('table', { class: 'services' }, h('thead', null, h('tr', null, h('th', null, 'Service'), h('th', null, 'Status'), h('th', { 'aria-label': 'Change' }))),
+          h('tbody', null, [...lines].map(([n, l]) => h('tr', null, h('td', { class: 'name' }, n), l.status, h('td', { class: 'change' }, h('div', null, l.pair)))))),
           h('p', { class: 'muted' }, 'The service this page uses on a router is never turned off. api-ssl and www-ssl get a certificate if they have none.')])),
       h('div', { class: 'column' },
         part('NTP client', 'System > NTP Client', h('div', { class: 'fields' }, c.ntp1.el, c.ntp2.el), push('Reset drift', ['drift']), push('Push', ['ntp'])),

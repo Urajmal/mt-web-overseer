@@ -397,16 +397,29 @@ td.tools:has(button) { padding-right: 10px; }
   .where { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 }
 
-/* 0.10.0: one line per service with its two buttons, and three columns of cards with the script below them */
-.switches { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(230px, 100%), 1fr)); gap: 5px 18px; }
-.switches > div { display: flex; align-items: center; gap: 6px; }
-.switches span { flex: 1; font-weight: 550; }
-.switches small { font-weight: 400; margin-left: 4px; }
+/* 0.12.0: IP services as a table. Both buttons are in every line, and the one that can be clicked has a colour. */
+.services { font-size: 13.5px; }
+.services th, .services td { padding: 4px 6px; }
+.services :is(th, td):first-child { padding-left: 4px; }
+.services .name { font-weight: 550; white-space: nowrap; }
+.services .change { width: 1%; padding-right: 0; }
+.services .change > div { display: flex; gap: 6px; }
+.services .btn { min-width: 66px; }
+.services .btn:disabled { opacity: .45; }
+.services .btn:first-child:enabled { background: var(--good-soft); border-color: var(--good); color: var(--good-ink); font-weight: 600; }
+.services .btn:last-child:enabled { background: var(--bad-soft); border-color: var(--bad); color: var(--bad-ink); font-weight: 600; }
+.services .btn:enabled:hover { filter: brightness(.95); }
+:root[data-theme="dark"] .services .btn:enabled:hover { filter: brightness(1.2); }
+/* 0.12.0: Online and Offline on the Overview */
+.answers .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--good); }
+.answers .answers-offline .dot { background: var(--bad); }
+.answers .n { font-weight: 400; opacity: .8; }
+.answers .answers-online[aria-pressed="true"] { background: var(--good-soft); color: var(--good-ink); }
+.answers .answers-offline[aria-pressed="true"] { background: var(--bad-soft); color: var(--bad-ink); }
 /* 0.11.0: every column is as high as the highest one. IP services fills its column, and the cards beside each other in the other two have equal heights. */
 #view[data-section=basic] { container: basic / inline-size; }
 .column { display: grid; grid-template-columns: minmax(0, 1fr); grid-row: span 3; grid-template-rows: subgrid; }
 .column > .part:only-child { grid-row: span 3; grid-template-rows: auto 1fr auto; }
-.column > .part:only-child .switches { align-content: space-between; }
 .column.all { grid-column: 1 / -1; grid-row: auto; grid-template-rows: auto; }
 .column.all > .part:only-child { grid-row: auto; }
 /* Room for two columns: the third one goes below them, with its cards in a row. */
