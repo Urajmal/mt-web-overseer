@@ -19,6 +19,7 @@ const ICONS = {
   eye: 'M2 12s3.500-7 10-7 10 7 10 7-3.500 7-10 7S2 12 2 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z',
   code: 'M8 7l-5 5 5 5M16 7l5 5-5 5M14 4l-4 16',
   clock: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3.500 2',
+  key: 'M8 19a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM11 12l8-8M16 7l3 3M13.500 9.500l2 2',
   gauge: 'M4 18a9 9 0 1 1 16 0M12 14l4-5M12 15a1 1 0 1 0 0-2 1 1 0 0 0 0 2z',
   folder: 'M3 6h6l2 2.500h10V19H3z',
   plus: 'M12 5v14M5 12h14', edit: 'M4 20h4L19 9l-4-4L4 16zM13 7l4 4', trash: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5',
@@ -44,10 +45,11 @@ const NAMES = {
   chain: 'Chain', action: 'Action', 'out-interface-list': 'Out interface list', 'out-interface': 'Out interface', interface: 'Interface', address: 'Address',
   'board-name': 'Model', version: 'RouterOS', uptime: 'Uptime', cpu: 'CPU type', 'cpu-count': 'CPU cores', 'cpu-frequency': 'CPU frequency', 'architecture-name': 'Architecture',
   'factory-software': 'Factory version', 'build-time': 'RouterOS built', 'bad-blocks': 'Bad blocks', 'write-sect-since-reboot': 'Sectors written since restart', 'write-sect-total': 'Sectors written in total',
+  connected: 'Connection', 'tunnel-address': 'Tunnel address', 'public-key': 'Public key', 'last-handshake': 'Last handshake', 'current-endpoint-address': 'Connected from', rx: 'Received', tx: 'Sent',
   timeout: 'Expires in', 'current-tagged': 'Tagged now', 'current-untagged': 'Untagged now',
 };
-const NUMERIC = new Set(['distance', 'packets', 'bytes', 'size', 'run-count', 'pvid', 'vlan-id', 'mtu']);
-const TIGHT = new Set(['mac-address', 'address', 'since', 'last-started', 'next-run', 'last-modified', 'creation-time', 'interval', 'name']);
+const NUMERIC = new Set(['distance', 'packets', 'bytes', 'rx', 'tx', 'size', 'run-count', 'pvid', 'vlan-id', 'mtu']);
+const TIGHT = new Set(['mac-address', 'address', 'since', 'last-started', 'next-run', 'last-modified', 'creation-time', 'interval', 'name', 'last-handshake']);
 
 const state = { full: false, admin: false, size: localStorage.getItem('cards') || 'large', user: '', sections: [], clients: [], devices: [], tab: {}, filter: '', traffic: new Map(), polled: {}, v6: new Set(), picked: new Set(), client: '', place: '', type: '', same: '' };
 let visit = 0; // grows with every navigation, so late answers for an old view are dropped
@@ -138,6 +140,8 @@ const plainWarning = (d) => banner('warn', h('strong', null, /wire\s*guard|vpn|t
 
 /** Whether this page reaches the router through a WireGuard tunnel, as its connection label says. */
 const throughTunnel = (d) => /wire\s*guard/i.test(d?.label ?? '');
+/** The small mark of such a router on the Overview. */
+const wgBadge = (d) => throughTunnel(d) && h('span', { class: 'badge accent wg', title: 'This page reaches the router through WireGuard' }, 'WG');
 /** Why a change in this table can end the tunnel, or this page's way through it. Other tables get a general sentence. */
 const TUNNEL_RISK = {
   interface: 'Disabling or renaming the wrong interface ends the tunnel.',
@@ -150,6 +154,10 @@ const TUNNEL_RISK = {
   'dhcp-network': 'A network that overlaps with the tunnel network sends the traffic of this page the wrong way.',
   'dhcp-lease': 'Do not give a device an address of the tunnel network.',
   dns: 'If the WireGuard endpoint is a DNS name, the router needs working DNS servers to find it again.',
+  nat: 'A rule that catches the WireGuard port or the tunnel network sends its traffic somewhere else.',
+  route: 'A route for the tunnel network or the WireGuard endpoint can send the traffic of this page the wrong way.',
+  wireguard: 'Disabling, renaming or removing the interface of the tunnel, or another port, ends it at once.',
+  'wireguard-peer': 'If this is the peer that carries this page, a wrong key, address or endpoint ends the connection at once.',
   filter: 'A rule that drops the WireGuard port or the tunnel network ends the connection.',
   'address-list': 'Rules that use this list may let the tunnel network in, or keep it out.',
   forward: 'A forward of the WireGuard port to another device ends the tunnel.',
@@ -161,7 +169,7 @@ const isTunnel = (row, values) => row?.type === 'wg' || /wireguard/i.test(row?.t
 function tunnelWarning(t, device, row, values) {
   const d = state.devices.find((x) => x.id === device);
   const via = throughTunnel(d);
-  const wg = isTunnel(row, values);
+  const wg = t.key.startsWith('wireguard') || isTunnel(row, values);
   if (!d || t.key === 'file' || (!via && !wg)) return null;
   const hub = state.updates?.hub === d.id && ' It is the WireGuard hub: the routers behind it are cut off too.';
   const el = banner('warn', h('strong', null, wg ? 'This belongs to WireGuard. ' : `${d.name} is reached through WireGuard. `),
@@ -177,13 +185,15 @@ function cell(t, row, col) {
   const v = row[col] ?? '';
   const f = t.fields.find((x) => x.name === col);
   if (col === 'running') return v === 'true' ? badge('up', 'good', 'check') : row.disabled === 'true' ? '' : badge('down');
+  if (col === 'connected') return row.disabled === 'true' ? '' : v === 'true' ? badge('connected', 'good', 'check') : badge('not connected');
   if (col === 'status') return ['up', 'bound'].includes(v) ? badge(v, 'good', 'check') : v === 'down' ? badge(v, 'bad', 'close') : v && badge(v);
   if (col === 'action') return badge(v, v === 'accept' ? 'good' : ['drop', 'reject', 'tarpit'].includes(v) ? 'bad' : '');
   if (f?.type === 'bool' || v === 'true' || v === 'false') return v === 'true' ? 'yes' : v === 'false' ? 'no' : '';
-  if (v && (f?.type === 'list' || ['dynamic-servers', 'current-tagged', 'current-untagged', 'connection-state'].includes(col))) {
+  if (v && (f?.type === 'list' || ['dynamic-servers', 'tunnel-address', 'current-tagged', 'current-untagged', 'connection-state'].includes(col))) {
     return h('div', { class: 'chips' }, v.split(',').map((x) => h('span', null, x)));
   }
-  if (col === 'bytes' || (col === 'size' && t.download)) return bytes(v);
+  if ((col === 'endpoint-port' && v === '0') || (col === 'persistent-keepalive' && v === '0s')) return '';
+  if (['bytes', 'rx', 'tx'].includes(col) || (col === 'size' && t.download)) return bytes(v);
   if (col === 'packets') return /^\d+$/.test(v) ? Number(v).toLocaleString('en') : v;
   return v;
 }
@@ -263,6 +273,10 @@ function control(f, value) {
     input.value = value;
     return { el: h('div', { class: 'field' }, name, input, help), read: () => input.value, suggest };
   }
+  if (f.type === 'secret') {
+    const input = h('input', { type: 'password', id, autocomplete: 'new-password', spellcheck: false });
+    return { el: h('div', { class: 'field' }, name, input, help), read: () => input.value.trim(), suggest };
+  }
   if (f.type === 'code') {
     const input = h('textarea', { id, value, spellcheck: false });
     // A textarea turns line ends into \n. Without an edit the original text is kept exactly.
@@ -295,7 +309,7 @@ function control(f, value) {
 /** Add form when `row` is missing, otherwise edit form. */
 function openForm(t, device, row) {
   const noun = t.noun ?? t.title.toLowerCase();
-  dialog(row ? (t.single ? t.title : `Edit ${noun}`) : `Add ${noun}`, (body, foot, close) => {
+  dialog(row ? (t.single ? t.title : `Edit ${noun}`) : t.addLabel ?? `Add ${noun}`, (body, foot, close) => {
     let controls;
     const problem = h('div');
     const start = (f) => row?.[f.name] ?? (row ? (f.type === 'bool' ? 'false' : '') : f.default ?? (f.type === 'bool' ? 'false' : ''));
@@ -334,13 +348,14 @@ function openForm(t, device, row) {
       const values = {};
       for (const [f, c] of controls) {
         const v = c.read();
-        if (f.required && !v) return problem.append(errorBanner({ error: `${f.label} is required` }));
+        // A setting that the router has without this value, such as a blackhole route without a gateway, may stay so.
+        if (f.required && !v && (!row || start(f))) return problem.append(errorBanner({ error: `${f.label} is required` }));
         if (row ? v !== start(f) : v && !(f.type === 'bool' && v === (f.default ?? 'false'))) values[f.name] = v;
       }
       if (row && !Object.keys(values).length) return problem.append(errorBanner({ error: 'Nothing was changed' }));
       const ok = await confirmChange({
         t, device, row, values, title: row ? 'Apply this change?' : `Add this ${noun}?`, verb: `Apply on ${deviceName(device)}`,
-        lines: Object.entries(values).map(([k, v]) => [label(t, k), row?.[k], v]),
+        lines: Object.entries(values).map(([k, v]) => (t.secrets?.includes(k) ? [label(t, k), row && '(not shown)', '(the new key)'] : [label(t, k), row?.[k], v])),
         send: () => api('POST', `rows/${t.key}/${row ? 'edit' : 'add'}`, { device, id: row?.['.id'], original: row, values }),
       });
       if (!ok) return;
@@ -442,11 +457,11 @@ function tableView(t, results) {
   const owner = (id) => clientName(state.devices.find((d) => d.id === id) ?? {});
   const all = good.flatMap((r) => r.rows.map((row, i) => ({ device: r.device, row, rows: r.rows, i })));
   // Columns that are empty everywhere only take space.
-  const cols = t.columns.filter((c, i) => i < 2 || t.allColumns || all.some((x) => x.row[c]));
+  const cols = t.columns.filter((c, i) => i < (t.always ?? 2) || all.some((x) => x.row[c]));
   const right = (c) => (NUMERIC.has(c) ? 'r num' : TIGHT.has(c) ? 'tight' : '');
   const lines = all.map(({ device, row, rows, i }) => {
     const live = t.live && liveCells(device, row.name);
-    const tr = h('tr', { class: row.disabled === 'true' ? 'off' : '' },
+    const tr = h('tr', { class: row.disabled === 'true' ? 'off' : row.connected === 'true' ? 'connected' : '' },
       merged && [h('td', { class: 'tight muted' }, owner(device)), h('td', { class: 'tight' }, badge(deviceName(device), 'accent'))],
       t.ordered && h('td', { class: 'r num muted' }, i + 1),
       cols.map((c, n) => h('td', { class: right(c) }, cell(t, row, c),
@@ -469,9 +484,9 @@ function tableView(t, results) {
   };
   const search = h('input', { type: 'search', placeholder: 'Search', 'aria-label': 'Search', value: state.filter, oninput: () => { state.filter = search.value; apply(); } });
   apply();
-  const add = state.full && t.can.includes('add') && good.length > 0 && button(`Add ${t.noun}`, 'plus', () => openForm(t, good[0].device), 'primary');
+  const add = state.full && t.can.includes('add') && good.length > 0 && button(t.addLabel ?? `Add ${t.noun}`, 'plus', () => openForm(t, good[0].device), 'primary');
   return [
-    h('div', { class: 'bar' }, search, h('span', { class: 'muted' }, `${all.length} ${all.length === 1 ? 'entry' : 'entries'}`), h('div', { class: 'grow' }), add),
+    h('div', { class: 'bar' }, search, h('span', { class: 'muted' }, `${all.length} ${all.length === 1 ? 'entry' : 'entries'}${t.columns.includes('connected') ? `, ${all.filter((x) => x.row.connected === 'true').length} connected` : ''}`), h('div', { class: 'grow' }), add),
     t.note && banner('note', t.note),
     h('div', { class: 'card scroll' }, h('table', null,
       h('thead', null, h('tr', null, merged && [h('th', null, 'Client'), h('th', null, 'Device')], t.ordered && h('th', { class: 'r' }, '#'),
@@ -786,7 +801,7 @@ function deviceCard(d, c, now, full, size = 'large') {
         onchange: (e) => { state.picked[e.target.checked ? 'add' : 'delete'](d.id); state.onPick?.(); } }),
       h('div', { class: 'names' }, h('h2', { title: d.name }, full ? d.name : h('a', { class: 'open', href: link('overview', d.id) }, d.name)),
         h('div', { class: 'muted of', title: [clientName(d), d.location].filter(Boolean).join(' · ') }, [clientName(d), d.location].filter(Boolean).join(' · '))),
-      h('div', { class: 'grow' }),
+      h('div', { class: 'grow' }), wgBadge(d),
       how === 'waiting' ? badge('checking…') : how === 'online' ? badge('online', 'good', 'check') : badge(how, 'bad', 'close')),
     h('div', { class: 'chips' },
       full && d.label && badge(d.label, 'accent'),
@@ -882,7 +897,7 @@ function deviceRow(d, c, now) {
   return [
     h('td', { class: 'tight' }, h('input', { type: 'checkbox', class: 'pick-one', 'aria-label': `Select ${d.name}`, checked: state.picked.has(d.id),
       onchange: (e) => { state.picked[e.target.checked ? 'add' : 'delete'](d.id); state.onPick?.(); } })),
-    h('td', null, h('a', { class: 'open', href: link('overview', d.id) }, h('strong', null, d.name)),
+    h('td', null, h('a', { class: 'open', href: link('overview', d.id) }, h('strong', null, d.name)), throughTunnel(d) && [' ', wgBadge(d)],
       !d.encrypted && [' ', h('span', { class: 'badge warn', title: 'The password and all data cross the network unencrypted' }, 'not encrypted')]),
     h('td', null, d.location),
     h('td', { class: 'tight' }, how === 'waiting' ? badge('checking…') : how === 'online' ? badge('online', 'good', 'check') : h('span', { title: c?.error?.error ?? '' }, badge(how, 'bad', 'close'))),
@@ -1302,7 +1317,7 @@ async function updatesView(view, mine) {
       });
     };
     return [h('tr', null, h('td', { class: 'tight' }, h('label', { class: 'tick' }, h('input', { type: 'checkbox', 'aria-label': d.name, checked: state.picked.has(d.id), onchange: (e) => { state.picked[e.target.checked ? 'add' : 'delete'](d.id); onTick(); } }),
-        h('span', null, h('strong', null, d.name), h('div', { class: 'muted' }, clientName(d))))),
+        h('span', null, h('strong', null, clientName(d)), h('div', null, d.name)))),
       p.version, h('td', { class: 'tight' }, h('div', { class: 'row-buttons' }, p.check, state.full && [p.install, p.firmware])),
       h('td', { class: 'tight' }, age.get(d.id)),
       h('td', { class: 'tight' }, state.full && h('div', { class: 'row-buttons' }, button('RSC', 'get', (e) => save(e.currentTarget, ['rsc']), 'small'), button('BACKUP', 'get', (e) => save(e.currentTarget, ['backup']), 'small'),
@@ -1323,7 +1338,10 @@ async function updatesView(view, mine) {
 
 // ---- Basic settings ----
 
-const BASIC_SERVICES = ['api', 'api-ssl', 'www', 'telnet', 'ftp', 'ssh', 'www-ssl'];
+// In pairs: each service next to its encrypted one, then the two terminals.
+const BASIC_SERVICES = ['api', 'api-ssl', 'www', 'www-ssl', 'telnet', 'ssh', 'ftp'];
+/** The service that this page itself uses on a router. */
+const OWN_SERVICE = { https: 'www-ssl', http: 'www', 'api-ssl': 'api-ssl', api: 'api' };
 
 async function basicView(view, mine) {
   const saved = await api('GET', 'basic');
@@ -1385,6 +1403,7 @@ async function basicView(view, mine) {
     const bad = done.filter(([, lines]) => lines.some((r) => r.error));
     if (!bad.length) toast(`${name} ${on ? 'enabled' : 'disabled'} on ${done.map(([d]) => d.name).join(', ')}`);
     else toast(`${name}: ${bad.map(([d, lines]) => `${d.name}: ${lines.find((r) => r.error).error}`).join('. ')}`);
+    if (what === 'service' && mine === visit) loadServices(done.map(([d]) => d));
   });
   const run = (what) => {
     const list = picked();
@@ -1408,6 +1427,31 @@ async function basicView(view, mine) {
     buttons.push(b);
     return b;
   });
+  // Which services are on, by router. A router is asked when it is ticked, and again after a change.
+  const services = new Map();
+  const lines = new Map(BASIC_SERVICES.map((n) => [n, { note: h('small', { class: 'muted' }), pair: pair(n, 'service', () => ({ service: n })) }]));
+  const paintServices = () => {
+    const list = picked();
+    for (const [n, { note, pair: [enable, disable] }] of lines) {
+      const known = list.filter((d) => services.get(d.id)?.[n] !== undefined);
+      const on = known.filter((d) => services.get(d.id)[n]);
+      const waiting = list.some((d) => services.get(d.id) === null);
+      const unsure = known.length < list.length;
+      // Only the button that would change something. Both, when the ticked routers differ or one did not say.
+      enable.hidden = list.length > 0 && !unsure && on.length === known.length;
+      disable.hidden = list.length > 0 && !unsure && !on.length;
+      const own = !unsure && on.length > 0 && on.every((d) => OWN_SERVICE[d.proto] === n);
+      disable.disabled = !state.full || !list.length || own;
+      disable.title = own ? 'This page uses the service on this router, so it stays on' : '';
+      note.textContent = !list.length ? '' : !known.length ? (waiting ? '…' : 'unknown') : unsure ? `on: ${on.length} of ${known.length} known`
+        : on.length === known.length ? (list.length > 1 ? 'all on' : 'on') : on.length ? `on: ${on.length} of ${list.length}` : list.length > 1 ? 'all off' : 'off';
+    }
+  };
+  const loadServices = (list) => Promise.all(list.map(async (d) => {
+    services.set(d.id, null);
+    services.set(d.id, (await ask('services', d.id)).services);
+    if (mine === visit) paintServices();
+  }));
   const push = (text, what, cls = 'small') => {
     const b = button(text, null, () => {
       const bad = what.filter((w) => missing[w]?.());
@@ -1423,19 +1467,19 @@ async function basicView(view, mine) {
   const reset = button('Original', null, () => { source.value = saved.script; source.dispatchEvent(new Event('input')); }, 'small');
   reset.title = 'Puts the original script back into the box';
   const count = h('strong');
-  const paint = () => { const n = picked().length; count.textContent = `${n} ticked`; for (const b of buttons) b.disabled = !n; };
+  const paint = () => { const n = picked().length; count.textContent = `${n} ticked`; for (const b of buttons) b.disabled = !n; loadServices(picked().filter((d) => !services.has(d.id))); paintServices(); };
   const boxes = devices.map((d) => h('label', { class: 'tick' }, h('input', { type: 'checkbox', checked: picked().includes(d), disabled: chosen() === d.id,
     onchange: (e) => { state.picked[e.target.checked ? 'add' : 'delete'](d.id); paint(); } }), d.name, h('span', { class: 'muted' }, clientName(d))));
   view.replaceChildren(
     part('Push to', 'Tick the routers to change', h('div', { class: 'ticks', id: 'push-to' }, boxes), count, tickAll('#push-to input')),
     h('div', { class: 'parts' },
       h('div', { class: 'column' },
+        part('IP services', 'IP > Services', [h('div', { class: 'switches' }, [...lines].map(([n, l]) => h('div', null, h('span', null, n, ' ', l.note), l.pair))),
+          h('p', { class: 'muted' }, 'The service this page uses on a router is never turned off. api-ssl and www-ssl get a certificate if they have none.')])),
+      h('div', { class: 'column' },
         part('NTP client', 'System > NTP Client', h('div', { class: 'fields' }, c.ntp1.el, c.ntp2.el), push('Reset drift', ['drift']), push('Push', ['ntp'])),
         part('Logging', 'System > Logging', h('div', { class: 'fields' }, c.lines.el), push('Push', ['logging'])),
         part('User', 'System > Users, group full', h('div', { class: 'fields' }, c.user.el, c.password.el), push('Push', ['user']))),
-      h('div', { class: 'column' },
-        part('IP services', 'IP > Services', [h('div', { class: 'switches' }, BASIC_SERVICES.map((n) => h('div', null, h('span', null, n), pair(n, 'service', () => ({ service: n }))))),
-          h('p', { class: 'muted' }, 'The service this page uses on a router is never turned off. api-ssl and www-ssl get a certificate if they have none.')])),
       h('div', { class: 'column' },
         part('Cloud', 'IP > Cloud', [h('div', { class: 'fields' }, c.interval.el), h('div', null, push('Read DNS name', ['cloud-name']))], pair('Cloud', 'cloud', () => ({ interval: c.interval.read() }))),
         part('RoMON', 'Tools > RoMON', h('p', { class: 'muted' }, 'Reach routers through other routers with WinBox.'), pair('RoMON', 'romon')),
@@ -2412,6 +2456,18 @@ async function render() {
     await Promise.race([Promise.all(jobs), new Promise((resolve) => setTimeout(resolve, 600))]);
     shown = true;
     paint();
+    // The state of a connection gets old quickly. Nothing is drawn anew while somebody uses a form or the search.
+    if (t.refresh) {
+      const quiet = () => mine === visit && !document.querySelector('dialog') && document.activeElement?.type !== 'search';
+      await new Promise((resolve) => setTimeout(resolve, t.refresh * 1000));
+      if (mine === visit) repeat(t.refresh * 1000, async () => {
+        if (!quiet()) return;
+        const fresh = await Promise.all(devices.map(async (d) => [d.id, await ask(`rows/${t.key}`, d.id)]));
+        if (!quiet()) return;
+        for (const [id, answer] of fresh) answers.set(id, answer);
+        paint();
+      });
+    }
   } catch (e) {
     if (mine === visit) view.replaceChildren(errorBanner(e));
   }

@@ -241,6 +241,13 @@ pub fn in_use(p: Proto) -> &'static str {
     }
 }
 
+/// Whether each service of [`SERVICES`] is on. One that the router does not have is left out.
+pub fn services(c: &Client) -> Res<Value> {
+    let now = router(c.get("ip/service"))?;
+    let on = SERVICES.iter().filter_map(|n| Some((n.to_string(), (service(&now, n)?["disabled"] != "true").into())));
+    Ok(Value::Object(on.collect()))
+}
+
 /// Turns one service on or off.
 fn service_switch(c: &Client, d: &Device, name: &str, on: bool) -> Res<String> {
     if !on && name == in_use(d.proto) {

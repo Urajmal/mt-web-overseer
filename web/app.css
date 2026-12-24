@@ -105,6 +105,10 @@ tbody tr:last-child td { border-bottom: 0; }
 th:first-child, td:first-child { padding-left: 12px; }
 tbody tr:hover { background: var(--hover); }
 tr.off td:not(.tools) { opacity: .55; }
+/* A WireGuard peer with a connection */
+tbody tr.connected td, tbody tr.connected:hover td.tools { background: var(--good-soft); }
+tr.connected .badge.good { background: var(--surface); }
+tr.connected .chips span { background: var(--surface); }
 td { max-width: 300px; overflow-wrap: break-word; }
 td.tight { white-space: nowrap; }
 td.r, th.r { text-align: right; white-space: nowrap; }
@@ -397,8 +401,18 @@ td.tools:has(button) { padding-right: 10px; }
 .switches { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(230px, 100%), 1fr)); gap: 5px 18px; }
 .switches > div { display: flex; align-items: center; gap: 6px; }
 .switches span { flex: 1; font-weight: 550; }
-.column { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; align-content: start; }
-.column.all { grid-column: 1 / -1; }
+.switches small { font-weight: 400; margin-left: 4px; }
+/* 0.11.0: every column is as high as the highest one. IP services fills its column, and the cards beside each other in the other two have equal heights. */
+#view[data-section=basic] { container: basic / inline-size; }
+.column { display: grid; grid-template-columns: minmax(0, 1fr); grid-row: span 3; grid-template-rows: subgrid; }
+.column > .part:only-child { grid-row: span 3; grid-template-rows: auto 1fr auto; }
+.column > .part:only-child .switches { align-content: space-between; }
+.column.all { grid-column: 1 / -1; grid-row: auto; grid-template-rows: auto; }
+.column.all > .part:only-child { grid-row: auto; }
+/* Room for two columns: the third one goes below them, with its cards in a row. */
+@container basic (min-width: 730px) and (max-width: 1099.9px) {
+  .column:nth-child(3) { grid-column: 1 / -1; grid-row: auto; gap: 10px; grid-template: auto / repeat(auto-fit, minmax(290px, 1fr)); }
+}
 .column .part { grid-template-columns: minmax(0, 1fr); }
 .column textarea { min-height: 170px; }
 

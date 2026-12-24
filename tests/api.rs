@@ -189,11 +189,16 @@ fn tables() -> Vec<Value> {
     schema.iter().flat_map(|s| s["tables"].as_array().unwrap().clone()).filter(|t| t["custom"] != true).collect()
 }
 
+/// The tables that this router has: version 6 has no WireGuard.
+fn tables_of(s: &Sim) -> Vec<Value> {
+    tables().into_iter().filter(|t| !s.v6 || !t["path"].as_str().unwrap().starts_with("interface/wireguard")).collect()
+}
+
 #[test]
 fn every_section_loads_from_both_routers() {
     for (name, s) in every_kind() {
         let web = Web::start(&format!("sections-{name}"), &[("a", &s)]);
-        for t in tables() {
+        for t in tables_of(&s) {
             assert!(!web.rows(t["key"].as_str().unwrap(), "a").is_empty(), "{} of {name}", t["key"]);
         }
         let (status, v) = web.check("a");
@@ -235,6 +240,7 @@ fn add_edit_remove(name: &str, a: &Sim) {
     let web = Web::start(&format!("crud-{name}"), &[("a", a)]);
     let sample = |t: &str, f: &str| match (t, f) {
         ("address", "address") => "172.16.0.1/24",
+        ("route", "dst-address") | ("wireguard-peer", "allowed-address") => "172.16.0.0/24",
         ("netwatch", "host") | ("dhcp-lease", "address") => "172.16.0.9",
         ("dhcp-network", "address") | ("address-list", "address") => "172.16.0.0/24",
         ("pool", "ranges") => "172.16.0.10-172.16.0.20",
@@ -250,7 +256,7 @@ fn add_edit_remove(name: &str, a: &Sim) {
         _ => "test-row",
     };
     let mut tested = 0;
-    for t in tables() {
+    for t in tables_of(a) {
         let key = t["key"].as_str().unwrap();
         let can = |c: &str| t["can"].as_array().unwrap().iter().any(|x| x == c);
         let (status, v) = web.api("POST", &format!("rows/{key}/add"), json!({"device": "a", "values": {}}));
@@ -284,7 +290,7 @@ fn add_edit_remove(name: &str, a: &Sim) {
         assert_eq!(web.rows(key, "a").len(), before);
         tested += 1;
     }
-    assert_eq!(tested, 15);
+    assert_eq!(tested, if a.v6 { 17 } else { 19 });
 }
 
 #[test]
@@ -353,12 +359,82 @@ fn special(name: &str, a: &Sim) {
     assert!(web.rows("forward", "a").iter().all(|r| r["action"] == "dst-nat"));
     let nat = a.menus.lock().unwrap()["ip/firewall/nat"][0].clone();
     assert_eq!(web.change("forward", "remove", "a", &nat, json!({})).0, 400);
-    // The NAT tab shows all rules and changes none.
-    assert_eq!((web.rows("nat", "a").len(), web.change("nat", "remove", "a", &nat, json!({})).0), (2, 400));
+    // The NAT tab has all rules, and the functions of the filter rules: moving, and clearing a matcher.
+    let order = || web.rows("nat", "a").iter().map(|r| r[".id"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+    let start = order();
+    assert_eq!(start.len(), 2);
+    assert_eq!(web.change("nat", "move", "a", &nat, json!({"direction": "down", "neighbour": start[1]})).0, 200);
+    assert_eq!(order(), [start[1].clone(), start[0].clone()]);
+    let (status, v) = web.change("nat", "edit", "a", &nat, json!({"values": {"out-interface-list": "", "out-interface": "ether1"}}));
+    assert_eq!((status, v["row"].get("out-interface-list"), &v["row"]["out-interface"], &v["row"]["disabled"]), (200, None, &json!("ether1"), &json!("false")), "{v}");
+
+    // Routes: the router's own stay as they are, and an emptied distance gets its default.
+    let own = web.row("route", "a", "dynamic", "true");
+    assert_eq!(web.change("route", "remove", "a", &own, json!({})).0, 400);
+    let mine = web.row("route", "a", "comment", "Warehouse");
+    let (status, v) = web.change("route", "edit", "a", &mine, json!({"values": {"distance": "5", "gateway": "192.168.10.3"}}));
+    assert_eq!((status, &v["row"]["distance"]), (200, &json!("5")), "{v}");
+    let (status, v) = web.change("route", "edit", "a", &v["row"], json!({"values": {"distance": ""}}));
+    assert_eq!((status, &v["row"]["distance"]), (200, &json!("1")), "{v}");
+    let (status, v) = web.api("POST", "rows/route/add", json!({"device": "a", "values": {"dst-address": "172.20.0.0/16", "gateway": "192.168.10.3", "routing-table": "main"}}));
+    assert_eq!(status, if a.v6 { 400 } else { 200 }, "{v}");
     // Ids and fields are not passed on unchecked.
     assert_eq!(web.change("pool", "remove", "a", &json!({".id": "*1/../../system"}), json!({})).0, 400);
     let pool = web.rows("pool", "a")[0].clone();
     assert_eq!(web.change("pool", "edit", "a", &pool, json!({"values": {"other": "x"}})).0, 400);
+}
+
+/// Peers with their state, changes of both tables, and no key of a router in any answer or in the log.
+#[test]
+fn wireguard_shows_connections_and_never_a_key() {
+    for (name, s) in every_kind() {
+        let web = Web::start(&format!("wireguard-{name}"), &[("a", &s)]);
+        if s.v6 {
+            assert_eq!(web.api("GET", "rows/wireguard?device=a", Value::Null).1["results"][0]["kind"], "unsupported", "{name}");
+            continue;
+        }
+        let mut answers = String::new();
+        let mut keep = |v: &Value| answers += &v.to_string();
+        let wg = web.rows("wireguard", "a");
+        keep(&json!(wg));
+        assert_eq!((&wg[0]["tunnel-address"], &wg[0]["listen-port"]), (&json!("10.200.10.1/24"), &json!("13231")), "{name}");
+        let state = || web.rows("wireguard-peer", "a").iter().map(|p| p["connected"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+        assert_eq!(state(), ["true", "false", "false"], "{name}: fresh handshake, old one, none at all");
+        keep(&json!(web.rows("wireguard-peer", "a")));
+
+        // Change the interface: the answer of the router has its private key.
+        let (status, v) = web.change("wireguard", "edit", "a", &wg[0], json!({"values": {"listen-port": "13232", "mtu": ""}}));
+        assert_eq!((status, &v["row"]["listen-port"], &v["row"]["mtu"]), (200, &json!("13232"), &json!("1420")), "{name}: {v}");
+        keep(&v);
+        assert_eq!(web.change("wireguard", "edit", "a", &wg[0], json!({"values": {"private-key": "x"}})).0, 400, "{name}");
+        keep(&web.change("wireguard", "edit", "a", &wg[0], json!({"values": {"mtu": "1400"}})).1);
+        let (status, v) = web.api("POST", "rows/wireguard/add", json!({"device": "a", "values": {"name": "wg-new"}}));
+        assert_eq!(status, 200, "{name}: {v}");
+        keep(&v);
+        keep(&web.change("wireguard", "remove", "a", &v["row"], json!({})).1);
+
+        // A new preshared key reaches the router and nothing else.
+        const PSK: &str = "bmV3IHByZXNoYXJlZCBrZXksIG5vdCBpbiBhIGxvZyE=";
+        let peer = web.row("wireguard-peer", "a", "name", "laptop");
+        let (status, v) = web.change("wireguard-peer", "edit", "a", &peer, json!({"values": {"preshared-key": PSK, "persistent-keepalive": "25s"}}));
+        assert_eq!(status, 200, "{name}: {v}");
+        keep(&v);
+        assert_eq!(s.menus.lock().unwrap()["interface/wireguard/peers"][1]["preshared-key"], PSK, "{name}");
+        let (status, v) = web.change("wireguard-peer", "edit", "a", &v["row"], json!({"values": {"persistent-keepalive": ""}}));
+        assert_eq!((status, &v["row"]["persistent-keepalive"]), (200, &json!("0s")), "{name}: {v}");
+        keep(&v);
+        let server = web.row("wireguard-peer", "a", "name", "server");
+        let (status, v) = web.change("wireguard-peer", "disable", "a", &server, json!({"disabled": true}));
+        assert_eq!((status, state()[0].as_str()), (200, "false"), "{name}: {v}");
+        keep(&v);
+        keep(&web.change("wireguard-peer", "remove", "a", &v["row"], json!({})).1);
+
+        let log = std::fs::read_to_string(web.dir.join("log.jsonl")).unwrap();
+        assert!(log.contains("interface/wireguard/peers") && log.contains("(key not logged)"), "{name}");
+        for key in [sim::SECRET_KEY, PSK] {
+            assert!(!answers.contains(key) && !log.contains(key), "{name}: a key got out");
+        }
+    }
 }
 
 #[test]
@@ -371,7 +447,7 @@ fn an_offline_router_does_not_block_the_other() {
     assert_eq!(status, 200);
     let (status, v) = web.api("GET", "rows/address?device=all", Value::Null);
     assert_eq!(status, 200);
-    assert_eq!(v["results"][0]["rows"].as_array().unwrap().len(), 3);
+    assert_eq!(v["results"][0]["rows"].as_array().unwrap().len(), 4);
     assert_eq!((&v["results"][1]["device"], &v["results"][1]["kind"]), (&gone["id"], &json!("offline")));
 }
 
@@ -880,7 +956,7 @@ fn a_late_answer_is_unknown_and_never_mixed_up() {
         std::thread::sleep(Duration::from_millis(1000));
         // The late answer must not be taken for one of these.
         assert!(web.rows("dns", "a")[0]["servers"].is_string());
-        assert_eq!(web.rows("address", "a").len(), 3);
+        assert_eq!(web.rows("address", "a").len(), 4);
     }
 }
 
@@ -1250,12 +1326,14 @@ fn enable_and_disable_buttons_on_every_kind_of_router() {
         let web = Web::start(&format!("switch-{name}"), &[("a", &s)]);
         let own = mt_web::basic::in_use(s.proto);
         let row = |n: &str| mt_web::secure::service(&s.menus.lock().unwrap()["ip/service"], n).unwrap().clone();
+        let shown = |n: &str| web.api("GET", "services?device=a", Value::Null).1["results"][0]["services"][n].clone();
+        assert_eq!((shown("telnet"), shown("ssh"), shown(own)), (json!(false), json!(true), json!(true)), "{name}");
         for n in mt_web::basic::SERVICES {
             // Twice: the second time it is so already.
             for again in [false, true] {
                 let on = flip(&web, "service", true, json!({"service": n})).1;
                 assert!(on["text"].as_str().is_some_and(|t| t.starts_with(n) && t.contains(" on")), "{name} {n} {again}: {on}");
-                assert_eq!(row(n)["disabled"], "false", "{name} {n}");
+                assert_eq!((&row(n)["disabled"], shown(n)), (&json!("false"), json!(true)), "{name} {n}");
             }
             if n.ends_with("-ssl") && n != own {
                 assert_eq!(row(n)["certificate"], "mt-overseer-https", "{name}: {n} has a certificate to answer with");

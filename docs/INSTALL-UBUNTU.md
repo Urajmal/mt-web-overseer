@@ -20,7 +20,7 @@ Text in `grey boxes` is typed exactly as shown. Replace the words in CAPITALS:
 - A server with **Ubuntu Server 22.04, 24.04, 26.04 or 26.10**, on a normal Intel or AMD processor (amd64).
 - A user on the server that may use `sudo`, and SSH access to it.
 - A PC with Windows 10 or 11. PowerShell and `ssh`/`scp` are built in.
-- From the folder `dist`: the file **`mt-web_0.10.0-1_amd64.deb`** and the file **`SHA256SUMS`**.
+- From the folder `dist`: the file **`mt-web_0.11.0-1_amd64.deb`** and the file **`SHA256SUMS`**.
 
 No Rust and no build is needed on the server for this package, and on 22.04, 24.04 and 26.04 no internet access. On **26.10** apt also downloads the small package `libssl3t64` (OpenSSL 3), because 26.10 itself uses OpenSSL 4. It is in Ubuntu's normal package sources.
 
@@ -29,7 +29,7 @@ No Rust and no build is needed on the server for this package, and on 22.04, 24.
 On your PC, open the folder `dist` in File Explorer. Click the address bar, type `powershell` and press Enter. A PowerShell window opens in that folder. Type:
 
 ```
-scp mt-web_0.10.0-1_amd64.deb SHA256SUMS YOU@SERVER:~/
+scp mt-web_0.11.0-1_amd64.deb SHA256SUMS YOU@SERVER:~/
 ```
 
 The first time, ssh asks `Are you sure you want to continue connecting (yes/no/[fingerprint])?`. Type `yes`. Then type your server password.
@@ -37,7 +37,7 @@ The first time, ssh asks `Are you sure you want to continue connecting (yes/no/[
 **You should see** two lines that end with `100%`:
 
 ```
-mt-web_0.10.0-1_amd64.deb                      100% 1397KB  ...
+mt-web_0.11.0-1_amd64.deb                      100% 1397KB  ...
 SHA256SUMS                                    100%   91    ...
 ```
 
@@ -69,7 +69,7 @@ sha256sum -c --ignore-missing SHA256SUMS
 **You should see:**
 
 ```
-mt-web_0.10.0-1_amd64.deb: OK
+mt-web_0.11.0-1_amd64.deb: OK
 ```
 
 If it says `FAILED`, copy the file again (step 1). `--ignore-missing` is there because SHA256SUMS also lists the manual and the license files, which you did not copy. If it says `no file was verified`, the package is not in this folder.
@@ -77,7 +77,7 @@ If it says `FAILED`, copy the file again (step 1). `--ignore-missing` is there b
 ## Step 4. Install the package
 
 ```
-sudo apt install ./mt-web_0.10.0-1_amd64.deb
+sudo apt install ./mt-web_0.11.0-1_amd64.deb
 ```
 
 The `./` in front is needed. Without it, apt looks for the name on the internet and does not find it.
@@ -86,13 +86,13 @@ apt shows `The following NEW packages will be installed: mt-web`. If it asks `Do
 **You should see**, near the end (your address, fingerprint and LAN are different):
 
 ```
-Setting up mt-web (0.10.0-1) ...
+Setting up mt-web (0.11.0-1) ...
 mt-web: wrote the settings file /etc/mt-web.conf
 Created symlink /etc/systemd/system/multi-user.target.wants/mt-web.service → /usr/lib/systemd/system/mt-web.service.
 Created symlink /etc/systemd/system/multi-user.target.wants/mt-web-update.path → /usr/lib/systemd/system/mt-web-update.path.
 Created symlink /etc/systemd/system/multi-user.target.wants/mt-web-os.path → /usr/lib/systemd/system/mt-web-os.path.
 
-MikroTik Web Overseer 0.10.0-1
+MikroTik Web Overseer 0.11.0-1
 Address:     https://192.168.88.20:8480
 Fingerprint: 1d6f9326accc80093215cacb4de247c4d01c17104b8e1f5425fbe71a7b9984de
 The browser warns once, because the certificate is self-signed. Compare this SHA-256 fingerprint before you continue.

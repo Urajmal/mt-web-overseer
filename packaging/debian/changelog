@@ -1,3 +1,21 @@
+mt-web (0.11.0-1) unstable; urgency=medium
+
+  * New section WireGuard with the tabs WireGuard and Peers. Both can be
+    changed. Connected peers have a green line: their last handshake is at
+    most 3 minutes old. Private and preshared keys are never shown.
+  * Overview: the mark WG on routers that are reached through WireGuard, by
+    their connection label.
+  * DHCP, DNS & Routes: routes can be added, changed, disabled and removed.
+  * Firewall: NAT rules can be added, changed, moved, disabled and removed,
+    like the filter rules.
+  * Basic settings: IP services shows which services are on, and only the
+    button that changes something. www and www-ssl are next to each other.
+  * Basic settings: IP services is on the left, and the cards in the three
+    columns have matching heights.
+  * Updates and backups: the client in bold, with the device below it.
+
+ -- mt-web local build <root@localhost>  Thu, 24 Dec 2026 14:00:00 +0100
+
 mt-web (0.10.0-1) unstable; urgency=medium
 
   * Ubuntu 26.04 and 26.10: the package is tested there, and install.sh

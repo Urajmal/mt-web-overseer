@@ -640,7 +640,7 @@ impl Sim {
                 *row = new;
                 Ok(json!([]))
             }
-            ("ip/firewall/filter", "move") => {
+            ("ip/firewall/filter" | "ip/firewall/nat", "move") => {
                 find(menus, menu, &arg("numbers"))?;
                 let rows = menus.get_mut(menu).unwrap().as_array_mut().unwrap();
                 let at = rows.iter().position(|r| r[".id"] == arg("numbers").as_str()).unwrap();
@@ -834,6 +834,8 @@ fn valid(menu: &str, row: &Map<String, Value>) -> Result<(), (u16, String)> {
     let ok = match menu {
         "ip/address" => get("address").split('/').next().is_some_and(ip),
         "ip/dns" => each("servers").iter().all(|s| ip(s)),
+        "ip/route" => get("dst-address").split('/').next().is_some_and(ip),
+        "interface/wireguard/peers" => each("allowed-address").iter().all(|a| ip(a.split('/').next().unwrap_or(""))),
         "ip/pool" => each("ranges").iter().all(|r| r.split('-').all(|p| ip(p.split('/').next().unwrap_or("")))),
         "tool/netwatch" => ip(get("host")),
         _ => true,
@@ -850,6 +852,8 @@ fn valid(menu: &str, row: &Map<String, Value>) -> Result<(), (u16, String)> {
             "ip/dns" => "servers",
             "ip/pool" => "ranges",
             "tool/netwatch" => "host",
+            "ip/route" => "dst-address",
+            "interface/wireguard/peers" => "allowed-address",
             _ => "address",
         };
         return trap(format!("invalid value for argument {field}"));
@@ -860,6 +864,9 @@ fn valid(menu: &str, row: &Map<String, Value>) -> Result<(), (u16, String)> {
     }
     Ok(())
 }
+
+/// What stands for every key that has to stay secret.
+pub const SECRET_KEY: &str = "ZGVtbyBwcml2YXRlIGtleSwgbXVzdCBub3Qgc2hvdyE=";
 
 fn defaults(menu: &str) -> Vec<(&'static str, &'static str)> {
     let mut d = vec![("disabled", "false"), ("dynamic", "false")];
@@ -874,6 +881,10 @@ fn defaults(menu: &str) -> Vec<(&'static str, &'static str)> {
         "interface/bridge/port" => vec![("pvid", "1"), ("frame-types", "admit-all"), ("ingress-filtering", "true")],
         "interface/vlan" => vec![("running", "true"), ("mtu", "1500")],
         "ip/dhcp-server" => vec![("lease-time", "30m")],
+        "ip/route" => vec![("distance", "1"), ("active", "true"), ("routing-table", "main")],
+        // Real routers answer with the private key too. The page must never see it.
+        "interface/wireguard" => vec![("running", "true"), ("mtu", "1420"), ("listen-port", "13231"), ("private-key", SECRET_KEY), ("public-key", "bmV3IGRlbW8gcHVibGljIGtleSwgbm90IGEgcmVhbCE=")],
+        "interface/wireguard/peers" => vec![("endpoint-port", "0"), ("persistent-keepalive", "0s"), ("rx", "0"), ("tx", "0"), ("last-handshake", "never"), ("private-key", SECRET_KEY)],
         _ => vec![],
     });
     d
@@ -919,6 +930,7 @@ fn seed(branch: bool) -> (HashMap<String, Value>, HashMap<String, Vec<u8>>) {
         json!({"address": net("1/24"), "network": net("0"), "interface": "bridge", "comment": "LAN"}),
         json!({"address": format!("10.30.{n}.1/24"), "network": format!("10.30.{n}.0"), "interface": "vlan30", "comment": "Guests"}),
         json!({"address": format!("100.64.{n}.7/24"), "network": format!("100.64.{n}.0"), "interface": uplink, "dynamic": "true"}),
+        json!({"address": format!("10.200.{n}.1/24"), "network": format!("10.200.{n}.0"), "interface": "wg-office", "comment": "WireGuard"}),
     ]);
     put("interface/bridge", vec![
         json!({"name": "bridge", "running": "true", "vlan-filtering": if branch {"false"} else {"true"}, "pvid": "1", "protocol-mode": "rstp", "igmp-snooping": "false", "comment": "LAN"}),
@@ -976,6 +988,21 @@ fn seed(branch: bool) -> (HashMap<String, Value>, HashMap<String, Vec<u8>>) {
         json!({"list": "admins", "address": net("5"), "creation-time": "2026-12-01 09:00:00", "comment": "Office PC"}),
         json!({"list": "admins", "address": "198.51.100.0/24", "creation-time": "2026-12-01 09:01:00"}),
         json!({"list": "blocked", "address": "203.0.113.200", "timeout": "23h10m", "creation-time": "2026-12-15 12:00:00", "dynamic": "true"}),
+    ]);
+    put("interface/wireguard", vec![
+        json!({"name": "wg-office", "running": "true", "listen-port": "13231", "mtu": "1420", "private-key": SECRET_KEY, "public-key": format!("ZGVtbyBwdWJsaWMga2V5IG9mIHJvdXRlciBOby4gIC{}=", if branch {"y"} else {"x"}), "comment": "Tunnel of this page"}),
+    ]);
+    let peer = |name: &str, last: &str, rest: Value| {
+        let mut p = json!({"name": name, "interface": "wg-office", "allowed-address": format!("10.200.{n}.{last}/32"), "public-key": format!("ZGVtbyBwdWJsaWMga2V5IG9mIGEgcGVlciwgTm8uI{last}="),
+            "private-key": SECRET_KEY, "preshared-key": SECRET_KEY, "endpoint-address": "", "endpoint-port": "0", "persistent-keepalive": "0s", "rx": "0", "tx": "0"});
+        p.as_object_mut().unwrap().extend(rest.as_object().unwrap().clone());
+        p
+    };
+    put("interface/wireguard/peers", vec![
+        peer("server", "22", json!({"current-endpoint-address": "203.0.113.5", "current-endpoint-port": "13231", "endpoint-address": "vpn.example.com", "endpoint-port": "13231", "persistent-keepalive": "25s",
+            "last-handshake": "1m12s", "rx": "48210344", "tx": "120398112", "comment": "Server of this page"})),
+        peer("laptop", "33", json!({"current-endpoint-address": "198.51.100.71", "current-endpoint-port": "51820", "last-handshake": "2d3h14m", "rx": "9120331", "tx": "30112938", "comment": "Laptop at home"})),
+        peer("phone", "44", json!({"last-handshake": if branch {"24s"} else {"0s"}, "rx": if branch {"188212"} else {"0"}, "comment": "Phone"})),
     ]);
     put("tool/netwatch", vec![
         json!({"host": "1.1.1.1", "type": "icmp", "interval": "10s", "timeout": "3s", "status": "up", "since": "2026-12-11 08:12:44", "comment": "Internet"}),
@@ -1075,6 +1102,7 @@ pub fn use_wireless(m: &mut HashMap<String, Value>) {
 
 /// Turns the version 7 data into what version 6 has.
 fn as_version_6(m: &mut HashMap<String, Value>) {
+    m.retain(|k, _| !k.starts_with("interface/wireguard"));
     use_wireless(m);
     let resource = m.get_mut("system/resource").unwrap();
     resource["version"] = "6.49.18 (long-term)".into();

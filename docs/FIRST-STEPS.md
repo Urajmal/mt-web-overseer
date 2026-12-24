@@ -173,7 +173,7 @@ Start with one unimportant router. Everything was tested only against simulated 
    - **Device name**: any name, for example `Office`. Empty uses the address.
    - **Client**: the customer or place the router belongs to. A new name adds a new client.
    - **Device type**: **Router**, **Access point** or **Switch**. You can filter by it at the top of the page.
-   - **Connection label** (optional): how the server reaches it, for example `LAN`, `WireGuard` or `Public IP or Cloud address`. With `WireGuard` in it, the page warns before changes that could end the tunnel.
+   - **Connection label** (optional): how the server reaches it, for example `LAN`, `WireGuard` or `Public IP or Cloud address`. With `WireGuard` in it, the card gets the mark **WG**, and the page warns before changes that could end the tunnel.
    - **Protocol** and **Port**: from the table in step 7. The port changes with the protocol.
    - **IP address or host name**: `ROUTER`.
    - **Router username** and **Password**: the user from step 7.
@@ -194,6 +194,18 @@ To do it by hand in WinBox instead, README.md, section "Which protocol for a rou
 
 **You should see** the card without the badge **not encrypted**.
 
+## Step 10. Change settings, and see the WireGuard connections
+
+Every change shows the old and new values first and is sent only after a second click. There is no automatic undo: for risky work use WinBox with Safe Mode.
+
+- **Routes**: menu **DHCP, DNS & Routes**, tab **Routes**, blue button "Add route". Fill in **Destination** and **Gateway**. Routes marked **dynamic** belong to the router and have no buttons.
+- **NAT rules**: menu **Firewall**, tab **NAT**, blue button **New NAT Rule**. The arrows move a rule up or down, because the router checks rules from top to bottom.
+- **WireGuard interfaces**: menu **WireGuard**, tab **WireGuard**. It shows the port, MTU, tunnel address and public key on each router. The router makes the keys of a new interface itself. Then give the interface an IP address under **Addresses**.
+- **Peers** of WireGuard: menu **WireGuard**, tab **Peers**. A green line is connected: its last handshake is at most 3 minutes old. A white line is not. A peer without a **Keepalive** turns white when it has nothing to send, so set `25s` on the side that should stay connected.
+- **IP services**: menu **Basic settings**, tick a router. Each service has only the button that changes something, **Enable** or **Disable**. The service that this page uses stays on.
+
+When a router has moved to WireGuard, open its **Device settings**, enter its tunnel address and put `WireGuard` into **Connection label**. Until you do, the page keeps using the old address, and the card has no mark **WG**.
+
 ## Checklist
 
 - [ ] `id mt-web` shows the user (step 1). You did not create it.
@@ -203,6 +215,7 @@ To do it by hand in WinBox instead, README.md, section "Which protocol for a rou
 - [ ] You know how to set a new main password (step 6).
 - [ ] Each router has its own user `webpage`, limited to the server's address (step 7).
 - [ ] The first router shows its card on the **Overview** (step 8), over an encrypted connection (step 9).
+- [ ] Routers reached through WireGuard have the mark **WG** (step 10).
 - [ ] Make your first backup of the server (UPDATE-BACKUP-REMOVE.md, "Backup").
 
 More about webpage users and updates from the page: USERS-AND-UPDATES.md.

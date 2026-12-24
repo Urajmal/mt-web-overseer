@@ -3,6 +3,16 @@
 All published and unpublished versions of MikroTik Web Overseer (`mt-web`), newest first.
 Made from `packaging/debian/changelog` by `packaging/changelog-md.sh`. Do not edit by hand.
 
+## 0.11.0 (2026-12-24)
+
+- New section WireGuard with the tabs WireGuard and Peers. Both can be changed. Connected peers have a green line: their last handshake is at most 3 minutes old. Private and preshared keys are never shown.
+- Overview: the mark WG on routers that are reached through WireGuard, by their connection label.
+- DHCP, DNS & Routes: routes can be added, changed, disabled and removed.
+- Firewall: NAT rules can be added, changed, moved, disabled and removed, like the filter rules.
+- Basic settings: IP services shows which services are on, and only the button that changes something. www and www-ssl are next to each other.
+- Basic settings: IP services is on the left, and the cards in the three columns have matching heights.
+- Updates and backups: the client in bold, with the device below it.
+
 ## 0.10.0 (2026-12-23)
 
 - Ubuntu 26.04 and 26.10: the package is tested there, and install.sh accepts both and builds with Ubuntu's own Rust and OpenSSL 4 on 26.10.

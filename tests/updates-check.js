@@ -31,7 +31,7 @@ const page = async () => {
   check(document.getElementById('routers'), `no routers table: ${view().textContent.slice(0, 300)}`);
 };
 const rows = () => all('#routers > tbody > tr:not(.said)').filter((r) => r.querySelector('input[type=checkbox]'));
-const names = () => rows().map((r) => r.querySelector('strong').textContent).join(',');
+const names = () => rows().map((r) => r.querySelector('input').getAttribute('aria-label')).join(',');
 const navCount = () => { const c = document.querySelector('#nav a.pinned .count'); return c && !c.hidden ? c.textContent : ''; };
 const available = () => rows().filter((r) => /available/.test(r.textContent)).length;
 const countFits = () => until('nav count = rows with an update', () => navCount() === (available() ? String(available()) : ''), 15000)

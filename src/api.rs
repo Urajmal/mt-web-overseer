@@ -131,7 +131,7 @@ fn admin_only(method: &str, parts: &[&str]) -> bool {
 fn may_read(method: &str, parts: &[&str]) -> bool {
     matches!(
         (method, parts),
-        ("GET", ["session" | "info" | "cards" | "updates" | "backups" | "log" | "traffic" | "basic" | "about"] | ["rows", _])
+        ("GET", ["session" | "info" | "cards" | "updates" | "backups" | "log" | "traffic" | "basic" | "services" | "about"] | ["rows", _])
             | ("POST", ["logout" | "check"] | ["updates", "check"])
     )
 }
@@ -508,6 +508,8 @@ impl App {
                 let store = self.store();
                 ok(json!({"form": store.data.basic, "password": !store.data.basic_password.is_empty(), "script": basic::SCRIPT}))
             }
+            // Which services are on, for the buttons Enable and Disable. `own` is the one this page uses.
+            ("GET", ["services"]) => ok(self.each(req, &who, |c| Ok(json!({"services": basic::services(c)?})))?),
             ("POST", ["basic"]) => ok(if body.get("switch").is_some() { self.switch_basic(&body)? } else { self.push_basic(&body, who.admin)? }),
             ("GET", ["passphrase"]) => ok(self.show_passphrase(req.param("device").unwrap_or(""), req.param("id").unwrap_or(""))?),
             ("POST", ["passphrase"]) => ok(self.set_passphrase(&body)?),
@@ -942,7 +944,7 @@ impl App {
                 }
             }
             let new = Value::Object(new);
-            let result = written(client.call("PUT", path, Some(&new), false));
+            let result = written(client.call("PUT", path, Some(&new), false)).map(|row| open_row(t, row)).map_err(|e| hidden(t, &new, e));
             self.record(&device, t, op, &Value::Null, &new, &result);
             return Ok(json!({"row": result?}));
         }
@@ -962,7 +964,7 @@ impl App {
         let item = if single { path.to_string() } else { format!("{path}/{id}") };
         let cur = match client.get(&item) {
             Err(Error::Router { status: 404, .. }) => return fail(409, "conflict", "This row no longer exists on the router"),
-            r => router(r)?,
+            r => open_row(t, router(r)?),
         };
         let allowed_dynamic = action.is_some_and(|a| a["dynamic"] == true);
         if cur["dynamic"] == "true" && !allowed_dynamic {
@@ -980,6 +982,12 @@ impl App {
                     let Some(off) = b["disabled"].as_bool() else { return fail(400, "input", "Say whether to disable") };
                     new.insert("disabled".into(), off.to_string().into());
                 }
+                // Some settings have no empty value: an emptied field gets its default instead.
+                for f in list(&t["fields"]).filter(|f| f["empty"].is_string()) {
+                    if let Some(v) = new.get_mut(text(f, "name")).filter(|v| *v == "") {
+                        *v = f["empty"].clone();
+                    }
+                }
                 new.retain(|k, v| v.as_str() != Some(text(&cur, k)));
                 for f in list(&t["fields"]).filter(|f| f["required"] == true) {
                     if new.get(text(f, "name")).is_some_and(|v| v == "") {
@@ -990,7 +998,9 @@ impl App {
                     return fail(400, "input", "Nothing was changed");
                 }
                 let result = self.save(&client, t, &item, id, &cur, &new);
-                (Value::Object(new), result)
+                let new = Value::Object(new);
+                let result = result.map_err(|e| hidden(t, &new, e));
+                (new, result)
             }
             "remove" => (Value::Null, written(client.call("DELETE", &item, None, false))),
             "move" => {
@@ -1008,7 +1018,7 @@ impl App {
         self.record(&device, t, op, &cur, &new, &result);
         result?;
         // Show what the router really stored. The change itself is already done, so a failure here is no error.
-        Ok(json!({"row": if op == "remove" { Value::Null } else { client.get(&item).unwrap_or(Value::Null) }}))
+        Ok(json!({"row": if op == "remove" { Value::Null } else { open_row(t, client.get(&item).unwrap_or(Value::Null)) }}))
     }
 
     fn save(&self, client: &Client, t: &Value, item: &str, id: &str, cur: &Value, new: &Map<String, Value>) -> Res<Value> {
@@ -1220,7 +1230,7 @@ impl App {
         result.map(|_| json!({}))
     }
 
-    /// One JSON line per change. Script sources are left out.
+    /// One JSON line per change. Script sources and keys are left out.
     fn record(&self, d: &Device, t: &Value, op: &str, old: &Value, new: &Value, result: &Res<Value>) {
         let code: Vec<&str> = list(&t["fields"]).filter(|f| f["type"] == "code").map(|f| text(f, "name")).collect();
         let clean = |v: &Value, only: Option<&Value>| -> Value {
@@ -1228,7 +1238,7 @@ impl App {
             let keep = |k: &str| only.is_none_or(|o| o.get(k).is_some());
             m.iter()
                 .filter(|(k, _)| keep(k))
-                .map(|(k, v)| (k.clone(), if code.contains(&k.as_str()) { json!("(script source not logged)") } else { v.clone() }))
+                .map(|(k, v)| (k.clone(), if code.contains(&k.as_str()) { json!("(script source not logged)") } else if is_secret(t, k) { json!("(key not logged)") } else { v.clone() }))
                 .collect::<Map<_, _>>()
                 .into()
         };
@@ -1309,10 +1319,76 @@ fn rows(c: &Client, t: &Value) -> Result<Value, Error> {
     if t["single"] == true {
         return Ok(json!([v]));
     }
+    v.as_array_mut().into_iter().flatten().for_each(|r| *r = open_row(t, r.take()));
+    match text(t, "key") {
+        // The address of the tunnel is what the other side needs to know. Without the right to read it, the column stays empty.
+        "wireguard" => {
+            let all = c.get("ip/address").unwrap_or(Value::Null);
+            for r in v.as_array_mut().into_iter().flatten() {
+                let own: Vec<&str> = list(&all).filter(|a| a["interface"] == r["name"] && a["disabled"] != "true").map(|a| text(a, "address")).collect();
+                r["tunnel-address"] = own.join(",").into();
+            }
+        }
+        "wireguard-peer" => {
+            for r in v.as_array_mut().into_iter().flatten() {
+                r["connected"] = peer_connected(r).to_string().into();
+            }
+        }
+        _ => {}
+    }
     if let (Some(fixed), Some(rows)) = (t["fixed"].as_object(), v.as_array_mut()) {
         rows.retain(|r| fixed.iter().all(|(k, v)| r[k] == *v));
     }
     Ok(if v.is_array() { v } else { json!([]) })
+}
+
+fn is_secret(t: &Value, key: &str) -> bool {
+    list(&t["secrets"]).any(|s| s == key)
+}
+
+/// A row without its keys. They never leave this program, neither to the page nor to the log.
+fn open_row(t: &Value, mut row: Value) -> Value {
+    if let Some(m) = row.as_object_mut() {
+        m.retain(|k, _| !is_secret(t, k));
+    }
+    row
+}
+
+/// An error of the router without the keys that were sent to it.
+fn hidden(t: &Value, sent: &Value, e: Fail) -> Fail {
+    list(&t["secrets"]).filter_map(Value::as_str).fold(e, |e, k| without(e, text(sent, k)))
+}
+
+/// A tunnel that is used makes a new handshake every two minutes, and its keys end after three.
+const HANDSHAKE_LIMIT: u64 = 180;
+
+fn peer_connected(peer: &Value) -> bool {
+    // Some versions show 0s for a peer that never answered. Such a peer has received nothing.
+    let heard = !["", "0"].contains(&text(peer, "rx"));
+    peer["disabled"] != "true" && heard && seconds(text(peer, "last-handshake")).is_some_and(|s| s <= HANDSHAKE_LIMIT)
+}
+
+/// A time of RouterOS, such as `1w2d3h4m5s` or `1m5s300ms`, in whole seconds. None for `never` and everything else.
+fn seconds(t: &str) -> Option<u64> {
+    let (mut sum, mut rest) = (0u64, t);
+    while !rest.is_empty() {
+        let digits = rest.find(|c: char| !c.is_ascii_digit())?;
+        let n: u64 = rest[..digits].parse().ok()?;
+        let unit = &rest[digits..];
+        let letters = unit.find(|c: char| c.is_ascii_digit()).unwrap_or(unit.len());
+        let size = match &unit[..letters] {
+            "w" => 604_800,
+            "d" => 86_400,
+            "h" => 3600,
+            "m" => 60,
+            "s" => 1,
+            "ms" | "us" | "ns" => 0,
+            _ => return None,
+        };
+        sum = sum.checked_add(n.checked_mul(size)?)?;
+        rest = &unit[letters..];
+    }
+    (!t.is_empty()).then_some(sum)
 }
 
 fn overview(c: &Client) -> Res<Value> {
@@ -1487,4 +1563,25 @@ fn page(req: &Request) -> Response {
         return Response::new(405, "text/plain", "Method not allowed");
     }
     Response::new(200, kind, body)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn times_of_routeros() {
+        for (t, s) in [("5s", Some(5)), ("1m5s", Some(65)), ("1w2d3h4m5s", Some(788_645)), ("2m59s999ms", Some(179)), ("0s", Some(0)),
+            ("", None), ("never", None), ("12", None), ("3x", None), ("99999999999999999999w", None)] {
+            assert_eq!(seconds(t), s, "{t}");
+        }
+    }
+
+    #[test]
+    fn a_peer_is_connected_only_after_a_fresh_handshake() {
+        let peer = |hand: &str, rx: &str, off: &str| peer_connected(&json!({"last-handshake": hand, "rx": rx, "disabled": off}));
+        assert!(peer("3m", "148", "false") && peer("0s", "148", "false"));
+        assert!(!peer("3m1s", "148", "false") && !peer("0s", "0", "false") && !peer("never", "148", "false") && !peer("5s", "148", "true"));
+        assert!(!peer_connected(&json!({})));
+    }
 }

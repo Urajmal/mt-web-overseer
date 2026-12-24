@@ -22,6 +22,8 @@ All pictures are from the demo, with simulated routers.
 | **Basic settings:** services, Cloud, NTP and more on several routers at once | **Resources:** load, memory and disk of every router |
 | ![OS Update](docs/images/os-update.png) | ![On a phone](docs/images/phone.png) |
 | **OS Update:** apt, a new Ubuntu release, restart and shutdown of the server | **On a phone** |
+| ![WireGuard peers](docs/images/wireguard.png) | |
+| **WireGuard:** interfaces and peers of every router, connected peers in green | |
 
 ## Download and manual
 
@@ -29,8 +31,8 @@ Each [release on GitHub](https://github.com/Urajmal/mt-web-overseer/releases/lat
 
 | File | What it is |
 |---|---|
-| `mt-web_0.10.0-1_amd64.deb` | The Ubuntu package (amd64) |
-| `mt-web_0.10.0-1_amd64.deb.sig` | Its signature. Updates from the page install only signed packages |
+| `mt-web_0.11.0-1_amd64.deb` | The Ubuntu package (amd64) |
+| `mt-web_0.11.0-1_amd64.deb.sig` | Its signature. Updates from the page install only signed packages |
 | `SHA256SUMS` | Checksums of all files: `sha256sum -c --ignore-missing SHA256SUMS` checks the ones you downloaded |
 | `MikroTik-Web-Overseer-Manual.pdf` | All manuals below in one PDF |
 | `MikroTik-Web-Overseer.nfo` | One page: what it does, install, first steps |
@@ -42,10 +44,10 @@ What changed in each version: [CHANGELOG.md](CHANGELOG.md).
 
 ### With the package (easiest)
 
-`dist/` holds the package `mt-web_0.10.0-1_amd64.deb` and seven manuals. Copy the package to the server and run:
+`dist/` holds the package `mt-web_0.11.0-1_amd64.deb` and seven manuals. Copy the package to the server and run:
 
 ```
-sudo apt install ./mt-web_0.10.0-1_amd64.deb
+sudo apt install ./mt-web_0.11.0-1_amd64.deb
 sudo -u mt-web mt-web set-login
 sudo systemctl restart mt-web
 ```
@@ -238,13 +240,16 @@ Backups hold passwords and keys. The program never deletes them by itself, so lo
 - **Filters:** client, location, device type (Router, Access point, Switch) and device, on every page about routers. Devices with the same name are one entry, for example `L009UiGS-2HaxD (2)`, and it shows all of them. The type is set in **Device settings**.
 - **The chosen router** stands next to the name of every section, with its client and location.
 - **Menu:** **Fold the menu** at its bottom leaves only the icons, and **Unfold the menu** opens it again. It slides, unless the computer is set to show less motion. The browser remembers the choice.
-- **Routers behind WireGuard:** if the connection label contains "WireGuard", the confirmation of every change says that the router is reached through the tunnel, and what this change could do to it. A change of a WireGuard interface warns on every router. It is only a warning: the page cannot know which change really ends the tunnel. There is no page for WireGuard peers and keys; use WinBox for them.
+- **Routers behind WireGuard:** if the connection label contains "WireGuard", the confirmation of every change says that the router is reached through the tunnel, and what this change could do to it. A change of a WireGuard interface warns on every router. It is only a warning: the page cannot know which change really ends the tunnel. The blue mark **WG** on a card and in the list of the Overview shows these routers. It follows the same label, so after moving a router to WireGuard change the address and the **Connection label** in **Device settings**.
+- **WireGuard:** the tab **WireGuard** shows the WireGuard interface of every router with its port, MTU, tunnel address and public key; the tab **Peers** shows its peers. Both can be changed. A peer with a handshake in the last 3 minutes is connected, and its line is green. The others stay white, also a peer that is merely silent because it has nothing to send and no keepalive. The list is refreshed every 20 seconds. Private and preshared keys are never sent to the page or written to the log; a preshared key can only be replaced. RouterOS 6 has no WireGuard.
 - **Deleting files:** the bin on the page **Files** deletes a file on the router, after a question and without undo. Folders cannot be deleted here.
 - **Basic settings:** tick the routers first. **Enable** and **Disable** (IP services, Cloud, RoMON, TCP SynCookies) run at once and without a question; the table at the bottom shows the result for each router. **Push** and **Push all** (NTP client, Logging, User, SI address list) ask first.
-  - The service that this page uses on a router is never turned off. `api-ssl` and `www-ssl` get a certificate when they have none. A service that is turned on keeps its address limit, and the result says so when there is none: then limit it in the firewall or under IP > Services.
+  - The service that this page uses on a router is never turned off. `api-ssl` and `www-ssl` get a certificate when they have none. For the ticked routers the page reads which services are on and shows only the button that changes something; both, when the routers differ or one does not answer. A service that is turned on keeps its address limit, and the result says so when there is none: then limit it in the firewall or under IP > Services.
   - **Cloud, Enable** sets `ddns-enabled=yes`, the update interval from the box (5m) and `update-time=yes`, then runs Force Update. **Disable** sets `ddns-enabled=auto` (`no` on versions before 7.17) and removes the interval. It is refused for a router that this page reaches by its Cloud address.
   - **SI address list:** the script can be edited before it is pushed. The text is kept for the next time only when a user with **Webpage settings** pushed it. **Original** puts the original one back.
-- **Resources** shows System > Resources of every router. **DHCP client**, **Routes** (tabs of **DHCP, DNS & Routes**) and **NAT** (a tab of **Firewall**) only show data; change them in WinBox. Port forwards are changed under **Port forwarding**.
+- **Resources** shows System > Resources of every router. **DHCP client** (a tab of **DHCP, DNS & Routes**) only shows data; change it in WinBox.
+- **Routes** (a tab of **DHCP, DNS & Routes**) can be added, changed, disabled and removed. Routes marked dynamic belong to the router and cannot be changed. A wrong default route cuts the router off.
+- **NAT** (a tab of **Firewall**) has the same functions as **Filter rules**, also moving rules up and down. Port forwards are NAT rules too, so they are in both **NAT** and **Port forwarding**.
 - **Log as a file:** the download button at the top of the Log page saves the last 1000 lines as a text file, oldest first, with the time of your computer. The search does not change what is saved. A user without all routers gets only the lines they may see.
 - **Address lists:** a tab of **Firewall**. Entries with a timeout are made by the router as dynamic and cannot be edited, as in WinBox.
 - **Users and routers:** each webpage user sees only the routers ticked for them, except the main login and users with **Webpage settings**. See [docs/USERS-AND-UPDATES.md](docs/USERS-AND-UPDATES.md).

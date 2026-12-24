@@ -47,6 +47,7 @@ await until('update checks', () => /\d|!/.test(document.querySelector('#nav a.pi
 await sleep(1000);
 // 0.8.0: the cards show no connection label and no update state; the Updates page does.
 check(all('.device').every((d) => !/available|up to date|not checked|WireGuard/.test(d.textContent)), 'no label and no update state on the cards');
+check(all('.device .wg').map((x) => x.closest('.device').querySelector('h2').textContent).join() === 'Office,Workshop', 'WG only on the routers behind WireGuard: ' + all('.device .wg').length);
 const broken = await until('red number next to Overview', () => { const b = document.querySelector('#nav a[data-key=overview] .count.broken'); return b && !b.hidden && b; });
 check(broken.textContent === String(all('.device.offline, .device.problem').length) && broken.title.includes('Pool house'), `red number ${broken.textContent}: ${broken.title}`);
 const tools = all('.device')[0].querySelector('.actions');
@@ -146,7 +147,7 @@ await click('Close', top);
 await closed();
 all('.pick-one').filter((x) => x.checked).forEach((x) => x.click());
 all('.device a.open')[2].click();
-await until('router page', () => all('.tile').length === 14 && document.querySelector('.device.online'));
+await until('router page', () => all('.tile').length === 15 && document.querySelector('.device.online'));
 check(document.getElementById('title').textContent === 'Overview' && document.getElementById('selected').textContent.includes('Workshop \u00b7 Example Garage') && document.title.startsWith('Workshop - ') && document.body.textContent.includes('encrypted only by the tunnel'), 'title and warning');
 
 //# 01d2-router-tile
@@ -389,7 +390,31 @@ check(!all('tbody button').length, 'only shown');
 //# 11c-routes
 await click('Routes');
 await row('Warehouse');
-check(all('th').some((t) => t.textContent === 'Destination') && !all('tbody button').length, 'routes are only shown');
+check(all('th').some((t) => t.textContent === 'Destination'), 'named columns');
+check(!all('tbody tr').filter((r) => r.textContent.includes('dynamic')).some((r) => r.querySelector('button')), 'routes of the router itself stay');
+const add = btn('Add route');
+check(add.classList.contains('primary') && add.getBoundingClientRect().right > innerWidth - 40, 'blue button on the right');
+add.click();
+await until('form', top);
+set('Destination', '172.20.0.0/16'); set('Gateway', '192.168.10.9'); set('Comment', 'Branch office');
+await click('Review change', top);
+await until('confirm', () => top().textContent.includes('wrong way'));
+await click('Apply on Office', top);
+await closed();
+
+//# 11c2-route-edited
+await row('Branch office');
+await click('Edit', () => all('tbody tr').find((r) => r.textContent.includes('Branch office')));
+await until('form', top);
+set('Distance', '20');
+await click('Review change', top);
+await click('Apply on Office', top);
+await closed();
+await until('edited', () => /172\.20\.0\.0\/16.*20/.test(all('tbody tr').find((r) => r.textContent.includes('Branch office'))?.textContent));
+await click('Remove', () => all('tbody tr').find((r) => r.textContent.includes('Branch office')));
+await click('Remove from Office', top);
+await closed();
+await until('gone', () => !document.querySelector('tbody').textContent.includes('Branch office'));
 
 //# 11d-resources
 await go('#/resources', 'RB5009UG+S+');
@@ -431,7 +456,29 @@ check(!btn('Remove', all('tbody tr').find((r) => r.textContent.includes('dynamic
 //# 13b2-nat
 await click('NAT');
 await row('Internet access');
-check(all('thead th').map((t) => t.textContent).filter(Boolean).join() === 'Comment,Chain,Out interface list,Out interface,Action', 'only these columns: ' + all('thead th').map((t) => t.textContent));
+check(all('thead th').map((t) => t.textContent).filter(Boolean).join().startsWith('#,Comment,Chain,Out interface list,Out interface,Action,Protocol'), 'columns: ' + all('thead th').map((t) => t.textContent));
+await click('New NAT Rule');
+await until('form', top);
+check(btn('New NAT Rule').classList.contains('primary') && top().textContent.includes('New NAT Rule'), 'blue button and title');
+set('Chain', 'srcnat'); set('Out interface', 'ether1'); set('Source address', '10.30.10.0/24'); set('Comment', 'Guests out');
+
+//# 13b3-nat-added
+await click('Review change', top);
+await click('Apply on Office', top);
+await closed();
+await row('Guests out');
+await click('Move up', () => all('tbody tr').find((r) => r.textContent.includes('Guests out')));
+await click('Move on Office', top);
+await closed();
+await until('moved', () => all('tbody tr')[1].textContent.includes('Guests out'));
+await click('Disable', () => all('tbody tr')[1]);
+await click('Disable on Office', top);
+await closed();
+await until('off', () => all('tbody tr')[1].classList.contains('off'));
+await click('Remove', () => all('tbody tr')[1]);
+await click('Remove from Office', top);
+await closed();
+await until('gone', () => !document.querySelector('tbody').textContent.includes('Guests out'));
 
 //# 13c-filter-rules
 await click('Filter rules');
@@ -455,6 +502,43 @@ await click('Review change', top);
 await click('Apply on Office', top);
 await closed();
 await row('Web server');
+
+//# 16b-wireguard
+await go('#/wireguard', 'wg-office');
+check(all('[role=tab]').map((t) => t.textContent).join() === 'WireGuard,Peers' && btn('Add WireGuard interface'), 'two tabs');
+check(document.getElementById('view').textContent.includes('10.200.10.1/24') && document.getElementById('view').textContent.includes('13231'), 'settings of the interface');
+await click('Edit', () => document.querySelector('tbody tr'));
+await until('form', top);
+set('Listen port', '13232');
+await click('Review change', top);
+await until('confirm', () => top().textContent.includes('This belongs to WireGuard'));
+await click('Apply on Office', top);
+await closed();
+await row('13232');
+
+//# 16c-wireguard-peers
+await click('Peers');
+await row('Laptop at home');
+const line = (t) => all('tbody tr').find((r) => r.textContent.includes(t));
+const color = (r) => getComputedStyle(r.cells[4]).backgroundColor;
+check(line('vpn.example.com').classList.contains('connected') && color(line('vpn.example.com')) === 'rgb(227, 246, 230)', 'connected is green: ' + color(line('vpn.example.com')));
+check(!line('Laptop at home').classList.contains('connected') && color(line('Laptop at home')) === 'rgba(0, 0, 0, 0)' && line('Laptop at home').textContent.includes('not connected'), 'the others stay white');
+check(/6 entries, 3 connected/.test(document.querySelector('.bar').textContent), document.querySelector('.bar').textContent);
+
+check(all('.scroll').every((x) => x.scrollWidth <= x.clientWidth), 'the peers fit a window of 1440 pixels');
+
+//# 16d-wireguard-peer-form
+const line = (t) => all('tbody tr').find((r) => r.textContent.includes(t));
+await click('Edit', () => line('Laptop at home'));
+await until('form', top);
+check(field('New preshared key').type === 'password' && field('New preshared key').value === '', 'the saved key is not shown');
+set('New preshared key', 'bmV3IHByZXNoYXJlZCBrZXksIG5vdCBpbiBhIGxvZyE='); set('Keepalive', '25s');
+await click('Review change', top);
+await until('confirm', () => all('dialog').length === 2);
+check(top().textContent.includes('(the new key)') && !top().textContent.includes('bmV3'), 'nor the new one');
+await click('Apply on Office', top);
+await closed();
+await until('saved', () => line('Laptop at home')?.textContent.includes('25s'));
 
 //# 17-netwatch
 await go('#/netwatch', 'Internet');
@@ -567,6 +651,12 @@ all("dialog").forEach((d) => d.close());
 await go("#/basic", "SI address list");
 sameText();
 check(new Set(all(".parts .part").map((p) => p.offsetLeft)).size === 3, "three cards next to each other, like on DNS");
+const columns = all(".parts > .column:not(.all)");
+const edge = (el, side) => Math.round(el.getBoundingClientRect()[side]);
+check(columns[0].querySelector("h2").textContent === "IP services", "IP services is on the left");
+check(new Set(columns.map((x) => edge(x.lastElementChild, "bottom"))).size === 1 && new Set(columns.map((x) => edge(x.firstElementChild, "top"))).size === 1, "the three columns have one height: " + columns.map((x) => edge(x.lastElementChild, "bottom")));
+check([0, 1, 2].every((i) => edge(columns[1].children[i], "top") === edge(columns[2].children[i], "top")), "cards beside each other start on one line");
+check(all(".switches > div > span").map((x) => x.firstChild.textContent).join() === "api,api-ssl,www,www-ssl,telnet,ssh,ftp", "www beside www-ssl");
 check(all(".where").every((x) => x.scrollWidth <= x.clientWidth), "nothing is cut off");
 const wider = all(".part").flatMap((p) => all("button, textarea, input", p).filter((x) => x.getBoundingClientRect().right > p.getBoundingClientRect().right - 8));
 check(!wider.length, "outside of its card: " + wider.map((x) => x.textContent));
@@ -584,14 +674,27 @@ await click("Push to", top);
 await until("results", () => all("tbody tr").length === 2 && !document.querySelector("tbody").textContent.includes("Working"));
 check(all("tbody .good").length >= 1, "pushed");
 
+//# 24a-basic-services
+const shown = (n) => ['Enable', 'Disable'].filter((x) => !document.querySelector(`#view button[aria-label="${x} ${n}"]`).hidden).join();
+const only = (name) => all('#push-to .tick').forEach((l) => { const x = l.querySelector('input'); if (x.checked !== l.textContent.startsWith(name)) x.click(); });
+only('Office');
+await until('state', () => shown('telnet') === 'Enable');
+check(shown('ssh') === 'Disable' && shown('www-ssl') === 'Disable' && document.querySelector('#view button[aria-label="Disable www-ssl"]').disabled, 'one button each, and the own service stays on');
+flip('Enable telnet');
+await until('turned', () => shown('telnet') === 'Disable');
+flip('Disable telnet');
+await until('turned back', () => shown('telnet') === 'Enable');
+
 //# 24a-basic-switch
+all('#push-to .tick').forEach((l) => { const x = l.querySelector('input'); if (x.checked !== /^(Garage|Workshop)/.test(l.textContent)) x.click(); });
+const before = all('tbody tr').length;
 check(!['Cloud', 'IP services', 'RoMON', 'TCP SynCookies'].some((t) => btn('Push', part(t))), 'no Push on cards with Enable and Disable');
 check(['NTP client', 'Logging', 'User', 'SI address list'].every((t) => btn('Push', part(t))), 'Push stays on these');
 check(all('.switches > div').length === 7 && all('.switches button').length === 14, 'two buttons for every service');
 // Three clicks at once wait for each other: a router takes one change at a time.
 flip('Enable api-ssl'); flip('Enable RoMON'); flip('Enable TCP SynCookies');
 check(!top(), 'no question');
-await until('done', () => all('tbody tr').length === 8 && !document.querySelector('tbody').textContent.includes('Working'));
+await until('done', () => all('tbody tr').length === before + 6 && !document.querySelector('tbody').textContent.includes('Working'));
 check(!document.querySelector('tbody').textContent.includes('is running on this router'), 'not busy');
 check(/api-ssl (is|was already) on/.test(document.querySelector('tbody').textContent) && document.querySelector('tbody').textContent.includes('TCP SynCookies are on'), 'results');
 
@@ -621,7 +724,7 @@ check(part('SI address list').querySelector('textarea').value === original, 'the
 //# 24a-backup
 all("dialog").forEach((d) => d.close());
 await go("#/updates", "Saved backups");
-const line = (name) => all("#routers tbody tr").find((r) => r.textContent.startsWith(name));
+const line = (name) => all("#routers tbody tr").find((r) => r.querySelector("input")?.getAttribute("aria-label") === name);
 await click("Both", () => line("Office"));
 await until("office saved", () => all("#saved tbody tr .badge").length === 2);
 const said = (name) => line(name).nextElementSibling;
@@ -645,7 +748,7 @@ await until('one less', () => files().length === n - 1 && !document.getElementBy
 
 //# 24c-install
 all("dialog").forEach((d) => d.close());
-const line = (name) => all("#routers tbody tr").find((r) => r.textContent.startsWith(name));
+const line = (name) => all("#routers tbody tr").find((r) => r.querySelector("input")?.getAttribute("aria-label") === name);
 await click("Install", () => line("Office"));
 await until("plan", () => top()?.querySelector("#plan"));
 check(/Update RouterOS on Office\?/.test(top().textContent) && top().textContent.includes("If one of them fails, nothing is updated"), "names the router and what happens");
@@ -659,11 +762,11 @@ check(all("#routers button").filter((b) => b.textContent === "Install").every((b
 //# 24e-installed
 for (let i = 0; i < 4 && !document.querySelector("#queue .good"); i++) await sleep(4000);
 await until("updated", () => document.querySelector("#queue .good") && document.querySelector("#queue").textContent.includes("Last RouterOS update"));
-const line = (name) => all("#routers tbody tr").find((r) => r.textContent.startsWith(name));
+const line = (name) => all("#routers tbody tr").find((r) => r.querySelector("input")?.getAttribute("aria-label") === name);
 await until("new firmware is seen", () => line("Office").textContent.includes("firmware 7.27 available"));
 
 //# 24f-bulk
-const line = (name) => all("#routers tbody tr").find((r) => r.textContent.startsWith(name));
+const line = (name) => all("#routers tbody tr").find((r) => r.querySelector("input")?.getAttribute("aria-label") === name);
 await click("Tick all");
 for (const n of ["Office", "Garage"]) line(n).querySelector("input").click();
 await click("Update selected (4)");
@@ -783,7 +886,7 @@ check(added.textContent.includes('Read') && added.textContent.includes(`4 of ${r
 await go('#/about', 'What is new');
 const aboutText = document.getElementById('view').textContent;
 check(document.querySelector('#nav a[aria-current]').getBoundingClientRect().bottom <= innerHeight, 'the open entry is in view');
-for (const x of ['MikroTik Web Overseer', '0.10.0', 'the script can be edited', 'Urajmal', 'The demo cannot be updated', 'new tab Address lists', 'MIT License', 'github.com/Urajmal/mt-web-overseer', '/usr/share/doc/mt-web/copyright']) check(aboutText.includes(x), x);
+for (const x of ['MikroTik Web Overseer', '0.11.0', 'the script can be edited', 'Urajmal', 'The demo cannot be updated', 'new tab NAT', 'MIT License', 'github.com/Urajmal/mt-web-overseer', '/usr/share/doc/mt-web/copyright']) check(aboutText.includes(x), x);
 
 //# 26g-read-login
 await click('Log out');
