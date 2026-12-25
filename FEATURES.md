@@ -45,11 +45,13 @@ Every feature of mt-overseer 0.4.0, and of its finished local branches, with its
 | TCP SynCookies on and off | done (0.10.0) | Basic settings |
 | Logging | done | Basic settings |
 | SI address-list script with weekly job, editable | done (editable since 0.10.0) | Basic settings |
-| User with group full, own login skipped | done | Basic settings |
+| User with group full, own login skipped | moved (0.13.0) | The card User is gone. Users are added in the section **Users** |
+| Identity of a router | done (0.13.0) | Basic settings, one line for each ticked router |
+| All LEDs off and on | done (0.13.0) | Basic settings |
+| One table for each setting, with its state now and the same columns everywhere | done (0.13.0) | Basic settings. The SI address list stays a card |
 | RoMON on and off | done | Basic settings |
 | Push, Push all, several ticked devices | done | Basic settings, after a confirmation that lists the routers. Enable and Disable run without one |
-| Form is remembered, its password separately | done | The password is encrypted |
-| Show the typed password of the preset user | not done | Small, and left out so that it cannot be read over a shoulder |
+| Form is remembered | done | Without a password since 0.13.0 |
 | Feedback box, Clear | done differently | A result table below the form. It is gone after leaving the page, the log keeps everything |
 
 ## Updates and backups
@@ -68,7 +70,7 @@ Every feature of mt-overseer 0.4.0, and of its finished local branches, with its
 | Automatic backup before an update (branch) | done | Both files. Without "update anyway" |
 | Bulk update: test first, hub last, stop at a failure, Stop button (branch) | done | Update selected |
 | After a restart of the server during a bulk update | done differently | Not continued, no Resume. Counts of updated, failed, unknown and not started, the current version on failed rows, a notice on the Overview until Dismiss |
-| Updates and backups marked and at the top of the menu (new in 0.3.0) | done | Marked block above Overview, amber count of routers with updates, first chip on a phone, first tile on a router page |
+| Updates and backups marked and at the top of the menu (new in 0.3.0) | done | Marked block above Overview, amber count of all routers with updates (whatever the filters show since 0.13.0), first chip on a phone, first tile on a router page |
 
 ## Log and program
 
@@ -100,6 +102,8 @@ Every feature of mt-overseer 0.4.0, and of its finished local branches, with its
 | Device type (Router, Access point, Switch) with its own filter, equal names as one entry in the device filter | done (0.9.0) | **Device settings**, and the filters at the top |
 | Warnings before changes on routers reached through WireGuard | done (0.9.0) | Every confirmation. By the connection label |
 | Delete files on a router, remove saved backups from the server | done (0.9.0) | **Files**, and **Updates and backups** |
+| Upload a file to a router | done (0.13.0) | **Files**, tab **Upload**. Compared afterwards, never replaces a file |
+| Users, groups and logins of the routers | done (0.13.0) | **Users**. RouterOS cannot disable groups; logins can only be ended |
 | Firewall address lists | done (0.9.0) | **Firewall**, tab **Address lists** |
 | NAT rules: add, edit, move, disable, remove | done (0.11.0, only shown in 0.10.0) | **Firewall**, tab **NAT** |
 | Routes: add, edit, disable, remove | done (0.11.0, only shown in 0.10.0) | **DHCP, DNS & Routes**, tab **Routes** |

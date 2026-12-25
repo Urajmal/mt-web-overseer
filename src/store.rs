@@ -76,21 +76,24 @@ impl Device {
 pub struct Data {
     pub clients: Vec<Customer>,
     pub devices: Vec<Device>,
-    /// The form of Basic settings, without its password.
+    /// The form of Basic settings.
     pub basic: Value,
-    pub basic_password: String,
     /// The router that the WireGuard tunnels end on: its ID, `none` for one that is not in this list, or empty.
     pub hub: String,
 }
 
-impl Default for Data {
-    fn default() -> Data {
-        Data { clients: Vec::new(), devices: Vec::new(), basic: crate::basic::default_form(), basic_password: String::new(), hub: String::new() }
+impl Data {
+    /// Removes the clients that have no device any more.
+    pub fn drop_empty_clients(&mut self) {
+        self.clients.retain(|c| self.devices.iter().any(|d| d.client == c.id));
     }
 }
 
-/// Binds the encrypted password of the Basic settings to its place. Device ids start with `d`.
-const BASIC: &str = "basic-user";
+impl Default for Data {
+    fn default() -> Data {
+        Data { clients: Vec::new(), devices: Vec::new(), basic: crate::basic::default_form(), hub: String::new() }
+    }
+}
 
 /// The connection label that version 0.5.2 renamed, and its new text.
 pub const OLD_LABEL: &str = "Public IP";
@@ -123,8 +126,7 @@ impl Store {
         else {
             return Err(broken("it does not look like a device list of this program".into()));
         };
-        let basic_password = saved["basic-password"].as_str().filter(|p| !p.is_empty());
-        let key = Key::open(dir, !devices.is_empty() || basic_password.is_some())?;
+        let key = Key::open(dir, !devices.is_empty())?;
         let mut data = Data::default();
         for c in clients {
             let s = |k: &str| c[k].as_str().map(String::from).ok_or_else(|| broken(format!("a client has no {k}")));
@@ -157,10 +159,16 @@ impl Store {
         if saved["basic"].is_object() {
             data.basic = saved["basic"].clone();
         }
-        if let Some(p) = basic_password {
-            data.basic_password = key.decrypt(BASIC, p).ok_or_else(|| broken("the password of the Basic settings cannot be decrypted with secret.key".into()))?;
-        }
+        // Until 0.12.1, Basic settings had a user with a password. Both are deleted here, because nothing uses them any more.
+        let old_user = data.basic.as_object_mut().is_some_and(|b| b.shift_remove("user").is_some()) || saved.get("basic-password").is_some();
+        // A client exists only with a device. Older versions kept it after its last device was removed.
+        let before = data.clients.len();
+        data.drop_empty_clients();
+        let tidy = old_user || data.clients.len() != before;
         let mut store = Store { file, key, data };
+        if tidy {
+            store.replace(store.data.clone())?;
+        }
         if saved[RENAMED] != json!(true) {
             let mut data = store.data.clone();
             let mut count = 0;
@@ -198,8 +206,7 @@ impl Store {
                 v
             })
             .collect();
-        let all = json!({"version": 2, RENAMED: true, "clients": clients, "devices": devices, "hub": data.hub, "basic": data.basic,
-            "basic-password": if data.basic_password.is_empty() { String::new() } else { self.key.encrypt(BASIC, &data.basic_password) }});
+        let all = json!({"version": 2, RENAMED: true, "clients": clients, "devices": devices, "hub": data.hub, "basic": data.basic});
         private_write(&self.file, serde_json::to_string_pretty(&all).unwrap().as_bytes())?;
         self.data = data;
         Ok(())

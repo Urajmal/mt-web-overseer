@@ -95,7 +95,7 @@ pub fn content(data: &Data) -> Value {
         })
         .collect();
     json!({"clients": data.clients.iter().map(|c| json!({"id": c.id, "name": c.name})).collect::<Vec<_>>(), "devices": devices,
-        "hub": data.hub, "basic": data.basic, "basic-password": data.basic_password})
+        "hub": data.hub, "basic": data.basic})
 }
 
 /// A short text from the file: at most 100 characters, without control characters.
@@ -162,7 +162,10 @@ fn read(v: &Value) -> Result<Data, String> {
     if v["basic"].is_object() {
         data.basic = v["basic"].clone();
     }
-    data.basic_password = text(v, "basic-password").into();
+    // Files of 0.12.1 and older also have the user of the Basic settings, which is gone.
+    if let Some(b) = data.basic.as_object_mut() {
+        b.shift_remove("user");
+    }
     Ok(data)
 }
 
@@ -209,7 +212,7 @@ fn merged(now: &Data, from: &Data) -> (Data, Vec<Value>) {
         out.hub = from.hub.clone();
     }
     if out.basic.as_object().is_none_or(|b| b.is_empty()) {
-        (out.basic, out.basic_password) = (from.basic.clone(), from.basic_password.clone());
+        out.basic = from.basic.clone();
     }
     (out, said)
 }

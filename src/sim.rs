@@ -44,7 +44,8 @@ pub struct Sim {
     pub menus: Mutex<HashMap<String, Value>>,
     pub files: Mutex<HashMap<String, Vec<u8>>>,
     /// What goes wrong: `empty-file`, `short-read`, `big-export`, `no-check`, `no-download`, `never-back`, `wrong-version`, `no-restart`, `lost-upgrade`,
-    /// `no-file-id` (files are deleted by name only),
+    /// `no-file-id` (files are deleted by name only), `no-fetch` (this server cannot be reached), `bad-fetch` (a file arrives cut off),
+    /// `no-contents` (no files from text), `old-logout` (logins end with request-logout),
     /// and for certificates: `no-pem` (no import from text), `no-key` (keys are not imported), `ignore-switch` (www-ssl keeps serving the old one).
     pub faults: Mutex<Vec<&'static str>>,
     /// Backup files still being written, with the number of times they were looked at.
@@ -453,7 +454,7 @@ impl Sim {
                 }
                 Ok(v)
             }
-            "PUT" if path == "file" && !self.v6 => {
+            "PUT" if path == "file" && !self.v6 && !self.fault("no-contents") => {
                 // A new file with its contents, as RouterOS 7 makes it.
                 let name = body.get("name").and_then(Value::as_str).unwrap_or("").to_string();
                 let data: Vec<u8> = body.get("contents").and_then(Value::as_str).unwrap_or("").bytes().collect();
@@ -461,11 +462,12 @@ impl Sim {
                     return trap("invalid value for argument contents");
                 }
                 let id = self.next_id.fetch_add(1, Ordering::SeqCst);
-                let row = json!({".id": format!("*{id:X}"), "name": name, "type": ".pem file", "size": data.len().to_string()});
+                let row = json!({".id": format!("*{id:X}"), "name": name, "type": file_type(&name), "size": data.len().to_string()});
                 self.files.lock().unwrap().insert(name, data);
                 menus.get_mut("file").and_then(Value::as_array_mut).unwrap().push(row.clone());
                 Ok(row)
             }
+            "PUT" if path == "file" => trap("no such command"),
             "PUT" => {
                 let rows = menus.get_mut(path).and_then(Value::as_array_mut);
                 let rows = rows.ok_or((400, "no such command or directory".to_string()))?;
@@ -491,6 +493,7 @@ impl Sim {
                 *row = new;
                 Ok(row.clone().into())
             }
+            "DELETE" if head == "user/active" && (self.v6 || self.fault("old-logout")) => trap("no such command"),
             "DELETE" => {
                 let gone = find(&mut menus, head, last)?.clone();
                 if head == "file" {
@@ -515,6 +518,7 @@ impl Sim {
                 // 7.17 replaced `no` with `auto`.
                 ("ip/cloud/set", "ddns-enabled") => ["yes", if self.v6 { "no" } else { "auto" }].contains(&v),
                 ("ip/cloud/set", "ddns-update-interval") => !v.ends_with('s'),
+                ("system/leds/settings/set", k) => k == "all-leds-off" && ["never", "immediate", "after-1h", "after-1min"].contains(&v),
                 ("ip/settings/set", k) => k == "tcp-syncookies" && ["yes", "no"].contains(&v),
                 _ => true,
             };
@@ -604,6 +608,25 @@ impl Sim {
                 let row_id = if self.fault("name-ids") { format!("*{name}") } else { format!("*{id:X}") };
                 menus.get_mut("file").unwrap().as_array_mut().unwrap().push(json!({".id": row_id, "name": name, "type": kind, "size": "0"}));
                 Ok(json!([]))
+            }
+            ("user/active", "request-logout") if self.fault("old-logout") => {
+                find(menus, menu, &arg("numbers"))?;
+                menus.get_mut(menu).unwrap().as_array_mut().unwrap().retain(|r| r[".id"] != arg("numbers").as_str());
+                Ok(json!([]))
+            }
+            ("tool", "fetch") => {
+                if self.fault("no-fetch") {
+                    return trap("failure: connection timeout");
+                }
+                let mut data = fetch(&arg("url")).map_err(|e| (400, format!("failure: {e}")))?;
+                if self.fault("bad-fetch") {
+                    data.pop();
+                }
+                let name = arg("dst-path");
+                let id = self.next_id.fetch_add(1, Ordering::SeqCst);
+                menus.get_mut("file").unwrap().as_array_mut().unwrap().push(json!({".id": format!("*{id:X}"), "name": name, "type": file_type(&name), "size": data.len().to_string()}));
+                self.files.lock().unwrap().insert(name, data);
+                Ok(json!([{"status": "finished"}]))
             }
             ("file", "remove") => {
                 let rows = menus.get_mut(menu).unwrap().as_array_mut().unwrap();
@@ -786,6 +809,33 @@ impl Sim {
         if let Some(data) = row["name"].as_str().and_then(|n| files.get(n)).filter(|d| d.len() < limit) {
             row["contents"] = data.iter().map(|&b| b as char).collect::<String>().into();
         }
+    }
+}
+
+/// `https://host:port/path` as `/tool fetch` gets it with check-certificate=no.
+fn fetch(url: &str) -> Result<Vec<u8>, String> {
+    let (host, path) = url.strip_prefix("https://").and_then(|u| u.split_once('/')).ok_or("bad url")?;
+    let tls = native_tls::TlsConnector::builder().danger_accept_invalid_certs(true).danger_accept_invalid_hostnames(true).use_sni(false).build().map_err(|e| e.to_string())?;
+    let tcp = std::net::TcpStream::connect(host).map_err(|e| e.to_string())?;
+    let mut s = tls.connect("router", tcp).map_err(|e| e.to_string())?;
+    s.write_all(format!("GET /{path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n").as_bytes()).map_err(|e| e.to_string())?;
+    let mut raw = Vec::new();
+    let _ = s.read_to_end(&mut raw);
+    let cut = raw.windows(4).position(|w| w == b"\r\n\r\n").ok_or("closed")?;
+    if !raw.starts_with(b"HTTP/1.1 200") {
+        return Err("404 Not Found".into());
+    }
+    Ok(raw.split_off(cut + 4))
+}
+
+/// The type that RouterOS shows, from the ending of the name.
+fn file_type(name: &str) -> String {
+    match name.rsplit_once('.') {
+        Some((_, "npk")) => "package".into(),
+        Some((_, "backup")) => "backup".into(),
+        Some((_, "rsc")) => "script".into(),
+        Some((_, e)) => format!(".{e} file"),
+        None => "file".into(),
     }
 }
 
@@ -1018,7 +1068,21 @@ fn seed(branch: bool) -> (HashMap<String, Value>, HashMap<String, Vec<u8>>) {
         service("winbox", "8291", "false", &lan), service("api-ssl", "8729", "true", ""),
     ]);
     put("certificate", vec![]);
-    put("user", vec![json!({"name": USER, "group": "full", "password": PASSWORD})]);
+    put("user", vec![
+        json!({"name": USER, "group": "full", "password": PASSWORD, "address": "", "last-logged-in": "2026-12-15 23:58:12", "comment": "Login of this page"}),
+        json!({"name": "admin", "group": "full", "password": "demo-only", "address": "", "last-logged-in": "2026-11-02 09:14:40", "disabled": "true"}),
+        json!({"name": "anna", "group": "read", "password": "demo-only", "address": format!("192.168.{n}.0/24"), "last-logged-in": "2026-12-14 16:20:03", "comment": "Office"}),
+    ]);
+    let all = ["local", "telnet", "ssh", "ftp", "reboot", "read", "write", "policy", "test", "winbox", "password", "web", "sniff", "sensitive", "api", "romon", "rest-api"];
+    let group = |name: &str, not: &[&str]| json!({"name": name, "skin": "default", "policy": all.iter().map(|p| if not.contains(p) { format!("!{p}") } else { p.to_string() }).collect::<Vec<_>>().join(",")});
+    put("user/group", vec![
+        group("read", &["ftp", "write", "policy"]), group("write", &["ftp", "policy"]), group("full", &[]),
+        group("backup", &["local", "telnet", "ftp", "reboot", "write", "policy", "winbox", "password", "web", "sniff", "romon"]),
+    ]);
+    put("user/active", vec![
+        json!({"when": "2026-12-15 23:58:12", "name": USER, "address": net("5"), "via": "api", "group": "full"}),
+        json!({"when": "2026-12-15 21:03:55", "name": "anna", "address": net("101"), "via": "winbox", "group": "read"}),
+    ]);
     put("system/logging/action", vec![json!({"name": "memory", "target": "memory", "memory-lines": "1000"}), json!({"name": "echo", "target": "echo"})]);
     put("system/logging", [("info", "memory"), ("error", "memory"), ("warning", "memory"), ("critical", "echo")].into_iter().map(|(t, a)| {
         json!({"topics": t, "action": a, "disabled": if t == "warning" { "true" } else { "false" }})
@@ -1076,6 +1140,7 @@ fn seed(branch: bool) -> (HashMap<String, Value>, HashMap<String, Vec<u8>>) {
         ("ip/cloud", json!({"ddns-enabled": "auto", "update-time": "true"})),
         ("system/package/update", json!({"channel": "stable", "status": ""})),
         ("tool/romon", json!({"enabled": "false"})),
+        ("system/leds/settings", json!({"all-leds-off": "never"})),
         ("ip/settings", json!({"ip-forward": "true", "tcp-syncookies": "false"})),
         ("ip/dns", json!({"servers": if branch {"9.9.9.9"} else {"1.1.1.1,9.9.9.9"}, "dynamic-servers": format!("100.64.{n}.1"), "allow-remote-requests": "true", "cache-size": "2048", "cache-used": "131"})),
     ];

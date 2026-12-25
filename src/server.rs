@@ -1,6 +1,6 @@
 //! Accepts browsers: HTTPS only, with limits so that nobody can use up the server.
 use crate::api::App;
-use crate::http::{serve, Headers, Request, Response, Service};
+use crate::http::{serve, Headers, Request, Response, Service, MAX_BODY};
 use rustls::server::Acceptor;
 use rustls::{ServerConfig, StreamOwned};
 use std::collections::HashMap;
@@ -14,6 +14,8 @@ const PER_ADDRESS: usize = 40;
 /// Handshake and first request together.
 const FIRST: Duration = Duration::from_secs(15);
 const NEXT: Duration = Duration::from_secs(60);
+/// The time for the body of an upload.
+const UPLOAD: Duration = Duration::from_secs(600);
 
 pub(crate) type Deadline = Arc<Mutex<Instant>>;
 
@@ -47,8 +49,13 @@ struct Visitor {
 }
 
 impl Service for Visitor {
-    fn max_body(&self, headers: &Headers) -> usize {
-        self.app.max_body(headers)
+    fn max_body(&self, method: &str, target: &str, headers: &Headers) -> usize {
+        let max = self.app.max_body(method, target, headers);
+        if max > MAX_BODY {
+            // A large file may take a while on a slow line. Only users who may upload get here.
+            *self.deadline.lock().unwrap() = Instant::now() + UPLOAD;
+        }
+        max
     }
     fn answer(&self, req: Request) -> Response {
         self.app.handle(req, self.peer)

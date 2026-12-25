@@ -290,7 +290,7 @@ fn add_edit_remove(name: &str, a: &Sim) {
         assert_eq!(web.rows(key, "a").len(), before);
         tested += 1;
     }
-    assert_eq!(tested, if a.v6 { 17 } else { 19 });
+    assert_eq!(tested, if a.v6 { 19 } else { 21 });
 }
 
 #[test]
@@ -856,14 +856,48 @@ fn clients_and_devices() {
     moved["id"] = one["id"].clone();
     assert_eq!(web.api("POST", "devices/test", moved).0, 400);
 
+    let (_, first) = web.api("POST", "devices", form("four", "First"));
     let id = one["client"].as_str().unwrap();
     assert_eq!(web.api("PUT", &format!("clients/{id}"), json!({"name": "first"})).0, 400, "name is taken");
     assert_eq!(web.api("PUT", &format!("clients/{id}"), json!({"name": "Mill"})).0, 200);
     let (_, info) = web.api("GET", "info", Value::Null);
-    assert_eq!((&info["clients"][1]["name"], info["devices"].as_array().unwrap().len()), (&json!("Mill"), 2));
+    assert_eq!((&info["clients"][0]["name"], info["devices"].as_array().unwrap().len()), (&json!("Mill"), 3));
     assert_eq!(web.api("DELETE", &format!("clients/{id}"), Value::Null).0, 200);
     let data = Store::open(&web.dir).unwrap().data;
-    assert_eq!((data.clients.len(), data.devices.len()), (1, 0));
+    assert_eq!((data.clients.len(), data.devices.len()), (1, 1));
+    assert_eq!(web.api("DELETE", &format!("clients/{}", first["client"].as_str().unwrap()), Value::Null).0, 200);
+
+    // A client goes with its last device, whether that is removed or moved to another client.
+    let names = || web.api("GET", "info", Value::Null).1["clients"].as_array().unwrap().iter().map(|c| c["name"].clone()).collect::<Vec<_>>();
+    let (_, a) = web.api("POST", "devices", form("a", "Farm"));
+    web.api("POST", "devices", form("b", "Farm"));
+    let path = format!("devices/{}", a["id"].as_str().unwrap());
+    assert_eq!(web.api("PUT", &path, form("a", "Shop")).0, 200);
+    assert_eq!(names(), ["Farm", "Shop"]);
+    assert_eq!(web.api("PUT", &path, form("a", "Farm")).0, 200);
+    assert_eq!(names(), ["Farm"], "moved away");
+    let ids: Vec<Value> = web.api("GET", "info", Value::Null).1["devices"].as_array().unwrap().iter().map(|d| d["id"].clone()).collect();
+    for id in ids {
+        assert_eq!(web.api("DELETE", &format!("devices/{}", id.as_str().unwrap()), Value::Null).0, 200);
+    }
+    assert!(names().is_empty(), "removed");
+}
+
+/// Version 0.13.0: what older versions left in the file goes when it is read.
+#[test]
+fn leftovers_of_older_versions_are_tidied_up() {
+    let web = Web::start("tidy", &[]);
+    web.api("POST", "devices", json!({"name": "one", "client": "Kept", "host": "127.0.0.1", "port": 1, "proto": "http", "user": "x", "password": "y"}));
+    let file = web.dir.join("devices.json");
+    let mut v: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    v["clients"].as_array_mut().unwrap().push(json!({"id": "c9", "name": "Deleted long ago"}));
+    v["basic-password"] = "old".into();
+    v["basic"]["user"] = "helper".into();
+    std::fs::write(&file, v.to_string()).unwrap();
+    let data = Store::open(&web.dir).unwrap().data;
+    assert_eq!((data.clients.len(), data.clients[0].name.as_str(), data.devices.len()), (1, "Kept", 1));
+    let saved = std::fs::read_to_string(&file).unwrap();
+    assert!(!saved.contains("Deleted long ago") && !saved.contains("basic-password") && !saved.contains("helper"));
 }
 
 /// Version 0.5.2: the connection label "Public IP" became "Public IP or Cloud address".
@@ -1305,12 +1339,10 @@ fn routers_without_wifi_and_lte_values() {
 
 // ---- Basic settings ----
 
-const FORM_PASSWORD: &str = "form-Secret-2211";
-
 fn push(web: &Web, what: &[&str], form: Value) -> (u16, Value) {
-    let mut all = json!({"ntp": ["192.0.2.1", "192.0.2.2"], "interval": "5m", "lines": 2000, "user": "helper", "script": ""});
+    let mut all = json!({"ntp": ["192.0.2.1", "192.0.2.2"], "interval": "5m", "lines": 2000, "script": ""});
     all.as_object_mut().unwrap().extend(form.as_object().unwrap().clone());
-    web.api("POST", "basic", json!({"device": "a", "what": what, "form": all, "password": FORM_PASSWORD}))
+    web.api("POST", "basic", json!({"device": "a", "what": what, "form": all}))
 }
 
 fn flip(web: &Web, what: &str, on: bool, more: Value) -> (u16, Value) {
@@ -1326,7 +1358,7 @@ fn enable_and_disable_buttons_on_every_kind_of_router() {
         let web = Web::start(&format!("switch-{name}"), &[("a", &s)]);
         let own = mt_web::basic::in_use(s.proto);
         let row = |n: &str| mt_web::secure::service(&s.menus.lock().unwrap()["ip/service"], n).unwrap().clone();
-        let shown = |n: &str| web.api("GET", "services?device=a", Value::Null).1["results"][0]["services"][n].clone();
+        let shown = |n: &str| web.api("GET", "basic/now?device=a", Value::Null).1["results"][0]["services"][n].clone();
         assert_eq!((shown("telnet"), shown("ssh"), shown(own)), (json!(false), json!(true), json!(true)), "{name}");
         for n in mt_web::basic::SERVICES {
             // Twice: the second time it is so already.
@@ -1342,9 +1374,10 @@ fn enable_and_disable_buttons_on_every_kind_of_router() {
             assert_eq!(row(n)["disabled"], if n == own { "false" } else { "true" }, "{name} {n}: {off}");
             assert_eq!(off["error"].as_str().is_some_and(|e| e.contains("stays on, because this page uses it")), n == own, "{name} {n}: {off}");
         }
-        for (what, menu, key) in [("romon", "tool/romon", "enabled"), ("syncookies", "ip/settings", "tcp-syncookies")] {
+        for (what, menu, key) in [("romon", "tool/romon", "enabled"), ("leds", "system/leds/settings", "all-leds-off"), ("syncookies", "ip/settings", "tcp-syncookies")] {
             for (on, word) in [(true, "yes"), (false, "no")] {
                 assert!(flip(&web, what, on, json!({})).1["text"].is_string(), "{name} {what}");
+                let word = if what != "leds" { word } else if on { "never" } else { "immediate" };
                 assert_eq!(s.menus.lock().unwrap()[menu][key], word, "{name} {what}");
             }
         }
@@ -1424,9 +1457,9 @@ fn basic_settings_on_every_kind_of_router() {
         let web = Web::start(&format!("basic-{name}"), &[("a", &s)]);
         // Twice: the second time everything is there already.
         for round in 0..2 {
-            let (status, v) = push(&web, &["user", "ntp", "logging", "script"], json!({}));
+            let (status, v) = push(&web, &["ntp", "logging", "script"], json!({}));
             let results = v["results"].as_array().unwrap();
-            assert_eq!((status, results.len()), (200, 4), "{name}: {v}");
+            assert_eq!((status, results.len()), (200, 3), "{name}: {v}");
             assert!(results.iter().all(|r| r["text"].is_string()), "{name}: {v}");
             assert_eq!(results[2]["text"].as_str().unwrap().contains("added"), round == 0, "{v}");
         }
@@ -1437,25 +1470,23 @@ fn basic_settings_on_every_kind_of_router() {
         assert_eq!(m["system/logging/action"][0]["memory-lines"], "2000");
         let logs: Vec<_> = m["system/logging"].as_array().unwrap().iter().filter(|r| r["action"] == "memory" && r["disabled"] == "false").collect();
         assert_eq!(logs.len(), 4, "{logs:?}");
-        let user: Vec<_> = m["user"].as_array().unwrap().iter().filter(|r| r["name"] == "helper").collect();
-        assert_eq!((user.len(), &user[0]["password"], &user[0]["group"]), (1, &json!(FORM_PASSWORD), &json!("full")));
         assert!(m["system/script"].as_array().unwrap().iter().filter(|r| r["name"] == "si_ipv4_update").count() == 1);
         drop(m);
         // Single buttons that belong only to the page of one setting.
         assert!(flip(&web, "cloud", true, json!({})).1["text"].is_string());
-        assert!(push(&web, &["cloud-name"], json!({})).1["results"][0]["text"].as_str().unwrap().contains("mynetname.net"));
         let drift = push(&web, &["drift"], json!({})).1["results"][0].clone();
         assert_eq!(if s.v6 { &drift["kind"] } else { &drift["text"] }, if s.v6 { "unsupported" } else { "Drift reset. State now: synchronized" });
 
-        // The form is remembered, its password only encrypted.
-        let (_, v) = web.api("GET", "basic", Value::Null);
-        assert_eq!((&v["form"]["user"], &v["form"]["lines"], &v["password"]), (&json!("helper"), &json!(2000), &json!(true)));
-        let mut seen = v.to_string();
-        for f in ["devices.json", "log.jsonl"] {
-            seen += &std::fs::read_to_string(web.dir.join(f)).unwrap();
-        }
-        assert!(!seen.contains(FORM_PASSWORD));
-        assert_eq!(Store::open(&web.dir).unwrap().data.basic_password, FORM_PASSWORD);
+        // The form is remembered.
+        assert_eq!(web.api("GET", "basic", Value::Null).1["form"]["lines"], 2000);
+        // What the tables of the page show.
+        let now = web.api("GET", "basic/now?device=a", Value::Null).1["results"][0].clone();
+        assert_eq!((&now["identity"], &now["ntp"], &now["lines"], &now["leds"]), (&json!("Office"), &json!({"on": true, "servers": "192.0.2.1,192.0.2.2"}), &json!("2000"), &json!(true)), "{name}: {now}");
+        assert_eq!((&now["romon"], &now["syncookies"], &now["cloud"]["on"]), (&json!(false), &json!(false), &json!(true)), "{name}: {now}");
+        // A router without LEDs has no state for them, and says so when they are switched.
+        s.menus.lock().unwrap().remove("system/leds/settings");
+        assert_eq!(web.api("GET", "basic/now?device=a", Value::Null).1["results"][0]["leds"], Value::Null);
+        assert_eq!(flip(&web, "leds", false, json!({})).1["kind"], "unsupported", "{name}");
     }
 }
 
@@ -1465,25 +1496,24 @@ fn basic_settings_refused_and_lost() {
     let limits = Limits { answer: Duration::from_millis(600), ..Limits::default() };
     let web = Web::with("basic-lost", &[("a", &a)], limits);
     web.log_in();
-    // The account of this page is skipped, and a refusal does not stop the others.
+    // A refusal does not stop the others.
     a.forbidden.lock().unwrap().push("system/logging".into());
-    let (_, v) = push(&web, &["logging", "user", "ntp"], json!({"user": sim::USER}));
+    let (_, v) = push(&web, &["logging", "script", "ntp"], json!({}));
     let r = v["results"].as_array().unwrap();
     assert!(r[1]["error"].as_str().unwrap().contains("not enough permissions"), "{v}");
-    assert!(r[2]["error"].as_str().unwrap().contains("Skipped"), "{v}");
+    assert!(r[2]["text"].is_string(), "{v}");
     assert_eq!(r[0]["text"], "NTP client is on: 192.0.2.1,192.0.2.2");
-    assert_eq!(a.menus.lock().unwrap()["user"][0]["password"], sim::PASSWORD, "its password is not changed");
     // A lost connection stops, and names what was not pushed.
     a.forbidden.lock().unwrap().clear();
     *a.late.lock().unwrap() = Some(("system/logging/action/set".into(), Duration::from_millis(1500)));
-    let (_, v) = push(&web, &["ntp", "logging", "script", "user"], json!({}));
+    let (_, v) = push(&web, &["ntp", "logging", "script"], json!({}));
     let r = v["results"].as_array().unwrap();
     assert_eq!((r.len(), &r[0]["title"], &r[1]["kind"]), (3, &json!("NTP client"), &json!("unknown")), "{v}");
-    assert_eq!(r[2]["error"], "Not pushed, because the connection was lost: SI address list, User");
+    assert_eq!(r[2]["error"], "Not pushed, because the connection was lost: SI address list");
     // Nothing is sent for a form that is not complete.
     let before = a.requests.load(Ordering::SeqCst);
     for (what, form) in [("ntp", json!({"ntp": []})), ("ntp", json!({"ntp": ["a b"]})), ("services", json!({})), ("romon", json!({})),
-        ("logging", json!({"lines": 0})), ("user", json!({"user": ""})), ("cloud", json!({})), ("reboot", json!({}))] {
+        ("logging", json!({"lines": 0})), ("user", json!({})), ("cloud", json!({})), ("reboot", json!({}))] {
         assert_eq!(push(&web, &[what], form.clone()).0, 400, "{what} {form}");
     }
     assert_eq!(a.requests.load(Ordering::SeqCst), before);
@@ -2566,4 +2596,140 @@ fn read_user_sees_updates_and_backups() {
     reader.cookie.set(cookie.split(';').next().unwrap().into()).unwrap();
     let (updates, _, info) = page_shapes(&reader);
     assert_eq!((info["group"].as_str(), updates["checks"].as_object().unwrap().len()), (Some("read"), 1));
+}
+
+// ---- uploads ----
+
+impl Web {
+    /// Sends raw bytes, as the tab Upload does.
+    fn upload(&self, device: &str, name: &str, data: &[u8]) -> (u16, Value) {
+        let connector = native_tls::TlsConnector::builder().danger_accept_invalid_certs(true).danger_accept_invalid_hostnames(true).build().unwrap();
+        let mut s = connector.connect("localhost", TcpStream::connect(("127.0.0.1", self.port)).unwrap()).unwrap();
+        s.write_all(format!("POST /api/upload?device={device}&name={name} HTTP/1.1\r\nConnection: close\r\nContent-Length: {}\r\n{}\r\n", data.len(), self.own()).as_bytes()).unwrap();
+        s.write_all(data).unwrap();
+        let mut raw = Vec::new();
+        let _ = s.read_to_end(&mut raw);
+        let cut = raw.windows(4).position(|w| w == b"\r\n\r\n").unwrap();
+        (std::str::from_utf8(&raw[9..12]).unwrap().parse().unwrap(), serde_json::from_slice(&raw[cut + 4..]).unwrap())
+    }
+}
+
+#[test]
+fn files_are_uploaded_to_every_kind_of_router() {
+    let binary: Vec<u8> = (0..150_000u32).map(|i| (i * 13 + i / 251) as u8).collect();
+    for (name, s) in every_kind() {
+        let web = Web::start(&format!("upload-{name}"), &[("a", &s)]);
+        for (file, data) in [("setup.rsc", b"/ip address print\r\n# \"quoted\" caf\xc3\xa9\n".to_vec()), ("skins/packet.npk", binary.clone())] {
+            let (status, v) = web.upload("a", file, &data);
+            assert_eq!(status, 200, "{name} {file}: {v}");
+            assert!(s.files.lock().unwrap()[file] == data, "{name} {file}: the same bytes");
+            let compared = v["text"].as_str().unwrap().contains("identical");
+            assert_eq!(compared, !s.v6, "{name} {file}: {v}");
+            assert_eq!(web.row("file", "a", "name", file)["size"], data.len().to_string());
+            // A file is never replaced.
+            let (status, v) = web.upload("a", file, b"other");
+            assert_eq!((status, &v["kind"]), (409, &json!("exists")), "{name}: {v}");
+            assert!(s.files.lock().unwrap()[file] == data);
+        }
+        let ran = s.commands.lock().unwrap().iter().filter(|c| *c == "tool/fetch").count();
+        assert_eq!(ran, if s.v6 { 2 } else { 1 }, "{name}: a short text needs no way back to this server");
+        let log = std::fs::read_to_string(web.dir.join("log.jsonl")).unwrap();
+        assert!(log.contains("file uploaded") && !log.contains("/upload/"), "{name}");
+    }
+}
+
+#[test]
+fn a_failed_upload_leaves_nothing_behind() {
+    let s = Sim::start(false, true);
+    let web = Web::start("upload-fails", &[("a", &s)]);
+    let binary = vec![0u8, 1, 2, 3];
+    let count = || s.menus.lock().unwrap()["file"].as_array().unwrap().len();
+    let before = count();
+    s.faults.lock().unwrap().push("no-fetch");
+    let (status, v) = web.upload("a", "x.bin", &binary);
+    let said = v["error"].as_str().unwrap();
+    assert!(status == 502 && said.contains("could not get the file from this server") && said.contains("connection timeout"), "{v}");
+    assert!(v["hint"].as_str().unwrap().contains(&format!("127.0.0.1:{}", web.port)), "{} {v}", web.port);
+    assert!(!v.to_string().contains("/upload/"), "{v}");
+    *s.faults.lock().unwrap() = vec!["bad-fetch"];
+    let (status, v) = web.upload("a", "x.bin", &binary);
+    assert!(status == 502 && v["error"].as_str().unwrap().contains("has 3 instead of 4 bytes"), "{v}");
+    assert_eq!(count(), before, "the part that arrived is deleted");
+    // A router that makes no files from text gets them the other way.
+    *s.faults.lock().unwrap() = vec!["no-contents"];
+    assert_eq!(web.upload("a", "text.txt", b"hello").0, 200);
+    // Nothing is sent for names and files that are not right.
+    let requests = s.requests.load(Ordering::SeqCst);
+    for (name, data) in [("", &b"x"[..]), ("..%2Fx", b"x"), ("%2Fx", b"x"), ("a%22b", b"x"), ("ok.txt", b"")] {
+        assert_eq!(web.upload("a", name, data).0, 400, "{name}");
+    }
+    assert_eq!(s.requests.load(Ordering::SeqCst), requests);
+    s.menus.lock().unwrap().get_mut("system/resource").unwrap()["free-hdd-space"] = "3".into();
+    assert!(web.upload("a", "big.bin", &binary).1["error"].as_str().unwrap().contains("not enough free space"));
+}
+
+#[test]
+fn uploads_are_closed_to_strangers() {
+    let s = Sim::start(false, false);
+    let web = Web::start("upload-closed", &[("a", &s)]);
+    let host = format!("Host: 127.0.0.1:{}\r\n", web.port);
+    for path in ["/upload/", "/upload/0", "/upload/000000000000000000000000000000000000000000000000"] {
+        assert_eq!(web.send("GET", path, &host, "").0, 404, "{path}");
+    }
+    let stranger = format!("{host}X-MT-Web: 1\r\n");
+    assert_eq!(web.send("POST", "/api/upload?device=a&name=x", &stranger, "x").0, 401);
+    // Over the size of a login, a stranger is not even listened to. A user may send more than usual only here.
+    assert_eq!(web.send("POST", "/api/upload?device=a&name=x", &stranger, &"x".repeat(9000)).0, 413);
+    assert_eq!(web.upload("a", "large.npk", &vec![7u8; 6 * 1024 * 1024]).0, 200);
+}
+
+// ---- users of the router ----
+
+#[test]
+fn router_users_groups_and_logins() {
+    for (name, s) in every_kind() {
+        let web = Web::start(&format!("router-users-{name}"), &[("a", &s)]);
+        // A password never comes back and is never logged.
+        let new = json!({"device": "a", "values": {"name": "bob", "group": "backup", "password": "bobs-Secret-77"}});
+        let (status, v) = web.api("POST", "rows/router-user/add", new);
+        assert_eq!(status, 200, "{name}: {v}");
+        assert!(!v.to_string().contains("bobs-Secret-77"));
+        let bob = web.row("router-user", "a", "name", "bob");
+        assert!(bob.get("password").is_none());
+        assert_eq!(web.change("router-user", "edit", "a", &bob, json!({"values": {"password": "bobs-Secret-88"}})).0, 200, "{name}");
+        let stored = |n: &str| s.menus.lock().unwrap()["user"].as_array().unwrap().iter().find(|u| u["name"] == n).unwrap().clone();
+        assert_eq!(stored("bob")["password"], "bobs-Secret-88");
+        assert_eq!(web.change("router-user", "disable", "a", &bob, json!({"disabled": true})).0, 200);
+        assert_eq!(stored("bob")["disabled"], "true");
+        assert!(!std::fs::read_to_string(web.dir.join("log.jsonl")).unwrap().contains("bobs-Secret"), "{name}");
+        // The login of this page is safe: only its comment can be changed.
+        let own = web.row("router-user", "a", "name", sim::USER);
+        for (op, more) in [("disable", json!({"disabled": true})), ("remove", json!({})), ("edit", json!({"values": {"password": "x"}})), ("edit", json!({"values": {"group": "read"}})),
+            ("edit", json!({"values": {"address": "192.0.2.0/24"}})), ("edit", json!({"values": {"name": "other"}}))] {
+            let (status, v) = web.change("router-user", op, "a", &own, more);
+            assert!(status == 400 && v["error"].as_str().unwrap().contains("logs in as"), "{name} {op}: {v}");
+        }
+        assert_eq!(web.change("router-user", "edit", "a", &own, json!({"values": {"comment": "page"}})).0, 200);
+        // So is its group.
+        let full = web.row("router-group", "a", "name", "full");
+        assert_eq!(web.change("router-group", "edit", "a", &full, json!({"values": {"policy": "read"}})).0, 400);
+        assert_eq!(web.change("router-group", "remove", "a", &full, json!({})).0, 400);
+        let backup = web.row("router-group", "a", "name", "backup");
+        assert_eq!(web.change("router-group", "edit", "a", &backup, json!({"values": {"policy": "read,ssh"}})).0, 200);
+        assert_eq!(web.change("router-group", "disable", "a", &backup, json!({"disabled": true})).0, 400, "RouterOS cannot do that");
+        // One login ends. A login that is not the one on the page stays.
+        let anna = web.row("router-active", "a", "name", "anna");
+        let mut other = anna.clone();
+        other["when"] = "2026-12-01 00:00:00".into();
+        assert_eq!(web.change("router-active", "remove", "a", &other, json!({})).0, 409);
+        let (status, v) = web.change("router-active", "remove", "a", &anna, json!({}));
+        if s.v6 {
+            assert_eq!(v["kind"], "unsupported", "{v}");
+            s.faults.lock().unwrap().push("old-logout");
+            assert_eq!(web.change("router-active", "remove", "a", &anna, json!({})).0, 200, "with the older command");
+        } else {
+            assert_eq!(status, 200, "{name}: {v}");
+        }
+        assert_eq!(web.rows("router-active", "a").len(), 1);
+    }
 }

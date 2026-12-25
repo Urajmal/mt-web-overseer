@@ -220,6 +220,16 @@ impl Site {
         self.lock().ports.contains(&port)
     }
 
+    /// The port on which the page answers now.
+    pub fn port(&self) -> u16 {
+        *self.lock().ports.last().expect("one port")
+    }
+
+    /// The name of the page that has a certificate of its own.
+    pub fn public_name(&self) -> Option<String> {
+        self.lock().served.as_ref().map(|c| c.domain.clone()).filter(|d| !d.is_empty())
+    }
+
     /// The chosen name is fine with any port, because a router may forward another port to this one.
     pub fn has_name(&self, name: &str) -> bool {
         let s = self.lock();

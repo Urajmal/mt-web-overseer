@@ -91,6 +91,24 @@ impl Client {
         matches!(self.proto, Proto::Api | Proto::ApiSsl)
     }
 
+    pub fn is_api(&self) -> bool {
+        self.api()
+    }
+
+    /// The address that this server has towards the router. Only a connection is opened, nothing is sent.
+    pub fn own_address(&self) -> Result<IpAddr, Error> {
+        let net = |message: String| Error::Net { message, sent: false };
+        let addrs = (self.host.as_str(), self.port).to_socket_addrs().map_err(|e| net(format!("Cannot find {}: {e}", self.host)))?;
+        let mut last = net(format!("No address found for {}", self.host));
+        for addr in addrs {
+            match TcpStream::connect_timeout(&addr, CONNECT_TIMEOUT).and_then(|t| t.local_addr()) {
+                Ok(a) => return Ok(a.ip()),
+                Err(e) => last = net(format!("Cannot connect to {addr}: {e}")),
+            }
+        }
+        Err(last)
+    }
+
     /// Connects, and checks the certificate before anything else is sent.
     fn connect(&self) -> Result<Conn, Error> {
         let net = |message: String| Error::Net { message, sent: false };

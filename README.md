@@ -24,6 +24,8 @@ All pictures are from the demo, with simulated routers.
 | **OS Update:** apt, a new Ubuntu release, restart and shutdown of the server | **On a phone** |
 | ![WireGuard peers](docs/images/wireguard.png) | ![Log of the webpage users](docs/images/users-log.png) |
 | **WireGuard:** interfaces and peers of every router, connected peers in green | **Log of the users:** who logged in and out, and what each user changed, day by day |
+| ![Users of the routers](docs/images/router-users.png) | ![Upload of a file](docs/images/upload.png) |
+| **Users:** the users, groups and logins of the routers themselves | **Files, Upload:** a file of your computer goes to a router and is compared |
 
 ## Download and manual
 
@@ -31,8 +33,8 @@ Each [release on GitHub](https://github.com/Urajmal/mt-web-overseer/releases/lat
 
 | File | What it is |
 |---|---|
-| `mt-web_0.12.1-1_amd64.deb` | The Ubuntu package (amd64) |
-| `mt-web_0.12.1-1_amd64.deb.sig` | Its signature. Updates from the page install only signed packages |
+| `mt-web_0.13.0-1_amd64.deb` | The Ubuntu package (amd64) |
+| `mt-web_0.13.0-1_amd64.deb.sig` | Its signature. Updates from the page install only signed packages |
 | `SHA256SUMS` | Checksums of all files: `sha256sum -c --ignore-missing SHA256SUMS` checks the ones you downloaded |
 | `MikroTik-Web-Overseer-Manual.pdf` | All manuals below in one PDF |
 | `MikroTik-Web-Overseer.nfo` | One page: what it does, install, first steps |
@@ -44,10 +46,10 @@ What changed in each version: [CHANGELOG.md](CHANGELOG.md).
 
 ### With the package (easiest)
 
-`dist/` holds the package `mt-web_0.12.1-1_amd64.deb` and seven manuals. Copy the package to the server and run:
+`dist/` holds the package `mt-web_0.13.0-1_amd64.deb` and seven manuals. Copy the package to the server and run:
 
 ```
-sudo apt install ./mt-web_0.12.1-1_amd64.deb
+sudo apt install ./mt-web_0.13.0-1_amd64.deb
 sudo -u mt-web mt-web set-login
 sudo systemctl restart mt-web
 ```
@@ -210,7 +212,7 @@ The first connection shows the fingerprint of the router's certificate. Compare 
 
 ## Backups and updates
 
-**Updates and backups** is the first entry of the menu, above Overview, in its own marked block, and the first chip on a phone. Its amber number counts the routers in the current filter with a RouterOS or firmware update waiting; a dot shows while an update runs, and "!" after an update that was interrupted. On a router's own page its tile comes first, and looks like the others.
+**Updates and backups** is the first entry of the menu, above Overview, in its own marked block, and the first chip on a phone. Its amber number counts all routers with a RouterOS or firmware update waiting, also those that the filters hide; a dot shows while an update runs, and "!" after an update that was interrupted. On a router's own page its tile comes first, and looks like the others.
 
 On the page **Updates and backups**:
 
@@ -235,7 +237,7 @@ Backups hold passwords and keys. The program never deletes them by itself, so lo
 - **Files** are checked against the size the router reports. RouterOS 6 can only hand over small files.
 - **Log size:** at the top of the Log page, "Lines kept in this page's log" offers 1,000 (the default), 2,000, 3,000, 5,000 or 10,000. A smaller number asks first, then deletes the oldest lines at once. The search looks only at the kept lines. After an update from a version that kept 5,000 lines, the log is cut to 1,000 at the first start unless you choose more. This is not the router setting "Lines kept in memory" under Basic settings.
 - **Routers that cannot be reached:** a red number next to **Overview** in the menu counts them, on every page. Point at it to read why. Pages that show several routers no longer put a red bar for each of them.
-- **Cards:** all cards have the same size and fill the window; Small, Medium and Large choose how much is on them. The client and the location are the small line under the name. Each card has **Connect**, then **Restart**, **Shutdown**, **Device settings**, **Copy address**, **Rename** (the router's name, System > Identity) and **Remove** (from this page only; nothing changes on the router). **List** shows one table per client, and there a client can be renamed or removed.
+- **Cards:** all cards have the same size and fill the window; Small, Medium and Large choose how much is on them. The client and the location are the small line under the name. Each card has **Connect**, then **Restart**, **Shutdown**, **Device settings**, **Copy address**, **Rename** (the router's name, System > Identity) and **Remove** (from this page only; nothing changes on the router). **List** shows one table per client, and there a client can be renamed or removed. A client also goes with its last router.
 - **Online and Offline:** the two buttons beside the search of the Overview show only the routers that are online, or only those that are not. They work together with the search and the filters at the top right, and each shows how many routers it has. Click the same button again to see all. Offline also shows routers marked **problem**, which answer with an error; a router that is still being checked is in neither.
 - **Restart and Shutdown** ask first and are written to the log. They are off while a router does not answer. A router that was shut down cannot be switched on from here: somebody has to unplug its power and plug it in again.
 - **Filters:** client, location, device type (Router, Access point, Switch) and device, on every page about routers. Devices with the same name are one entry, for example `L009UiGS-2HaxD (2)`, and it shows all of them. The type is set in **Device settings**.
@@ -243,9 +245,16 @@ Backups hold passwords and keys. The program never deletes them by itself, so lo
 - **Menu:** **Fold the menu** at its bottom leaves only the icons, and **Unfold the menu** opens it again. It slides, unless the computer is set to show less motion. The browser remembers the choice.
 - **Routers behind WireGuard:** if the connection label contains "WireGuard", the confirmation of every change says that the router is reached through the tunnel, and what this change could do to it. A change of a WireGuard interface warns on every router. It is only a warning: the page cannot know which change really ends the tunnel. The blue mark **WG** on a card and in the list of the Overview shows these routers. It follows the same label, so after moving a router to WireGuard change the address and the **Connection label** in **Device settings**.
 - **WireGuard:** the tab **WireGuard** shows the WireGuard interface of every router with its port, MTU, tunnel address and public key; the tab **Peers** shows its peers. Both can be changed. A peer with a handshake in the last 3 minutes is connected, and its line is green. The others stay white, also a peer that is merely silent because it has nothing to send and no keepalive. The list is refreshed every 20 seconds. Private and preshared keys are never sent to the page or written to the log; a preshared key can only be replaced. RouterOS 6 has no WireGuard.
-- **Deleting files:** the bin on the page **Files** deletes a file on the router, after a question and without undo. Folders cannot be deleted here.
-- **Basic settings:** tick the routers first. **Enable** and **Disable** (IP services, Cloud, RoMON, TCP SynCookies) run at once and without a question; the table at the bottom shows the result for each router. **Push** and **Push all** (NTP client, Logging, User, SI address list) ask first.
-  - The service that this page uses on a router is never turned off. `api-ssl` and `www-ssl` get a certificate when they have none. For the ticked routers the page reads which services are on and shows them in a table: a green **On**, a red **Off**, or for example `On: 1 of 2` when the routers differ. Every line has both buttons, and only one that changes something is highlighted and can be clicked; both, when the routers differ or one does not answer. A service that is turned on keeps its address limit, and the result says so when there is none: then limit it in the firewall or under IP > Services.
+- **Deleting files:** the bin on the page **Files**, tab **Files on device**, deletes a file on the router, after a question and without undo. Folders cannot be deleted here.
+- **Uploading files:** the tab **Upload** of **Files** sends a file of your computer, at most 64 MiB, to one router. Afterwards it is read back and compared byte by byte (RouterOS 7.13 and newer) or its size is checked. A file with the same name is never replaced. Text files up to 60 KB are sent directly on RouterOS 7. Every other file is fetched by the router from this server with `/tool fetch`, so the router must reach the HTTPS port of this page: open it in the server's firewall for the routers. The address for that is random and works only while the upload runs. The router user needs the rights `ftp` and `test`; the group full has them. Over REST, RouterOS ends a transfer after 60 seconds: for large files on a slow line, reach the router over API-SSL.
+- **Users of the routers:** the section **Users** shows and changes the users and groups of the routers (System > Users), and who is logged in. This is not **Webpage users**, which are the logins of this page.
+  - Passwords are never shown and never written to the log. A user can be added, changed, disabled and removed. Who is logged in already stays logged in: end the login under **Active Users**.
+  - The user that this page logs in with cannot be disabled, removed or given another name, password, group or address, and its group keeps its name and rights. Otherwise this page would lock itself out. Change them in WinBox, then in **Device settings**.
+  - RouterOS cannot disable a group, and it keeps its own groups full, write and read.
+- **Basic settings:** tick the routers first. The tables then show what these routers have now. The square buttons say what they do when you point at them: the tick is **Enable**, the cross **Disable**, the arrow up **Push**, and the round arrow **Reset drift**. **Enable** and **Disable** (IP services, Cloud, RoMON, TCP SynCookies, LEDs) run at once and without a question; the table at the bottom shows the result for each router. **Push** and **Push all** (NTP client, Logging, SI address list) ask first, and so does Identity.
+  - **Identity** has one line for each ticked router, with its name now and a box for a new one (System > Identity). The name of the router in this page's own list is separate: change that in **Device settings**.
+  - **LEDs:** Disable sets `all-leds-off=immediate`, Enable sets `all-leds-off=never`. A router without this setting shows "Not available". Some models keep a few LEDs on.
+  - The service that this page uses on a router is never turned off. `api-ssl` and `www-ssl` get a certificate when they have none. For the ticked routers the page reads which services are on and shows a green **On**, a red **Off**, or for example `On: 1 of 2` when the routers differ. Every line has both buttons, and only one that changes something is highlighted and can be clicked; both, when the routers differ or one does not answer. A service that is turned on keeps its address limit, and the result says so when there is none: then limit it in the firewall or under IP > Services.
   - **Cloud, Enable** sets `ddns-enabled=yes`, the update interval from the box (5m) and `update-time=yes`, then runs Force Update. **Disable** sets `ddns-enabled=auto` (`no` on versions before 7.17) and removes the interval. It is refused for a router that this page reaches by its Cloud address.
   - **SI address list:** the script can be edited before it is pushed. The text is kept for the next time only when a user with **Webpage settings** pushed it. **Original** puts the original one back.
 - **Resources** shows System > Resources of every router. **DHCP client** (a tab of **DHCP, DNS & Routes**) only shows data; change it in WinBox.

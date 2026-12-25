@@ -11,7 +11,7 @@ journalctl -u mt-web -n 50 --no-pager
 
 ## While installing
 
-### "Unable to locate package mt-web_0.12.1-1_amd64.deb" or "Unsupported file ... given on commandline"
+### "Unable to locate package mt-web_0.13.0-1_amd64.deb" or "Unsupported file ... given on commandline"
 
 The `./` is missing, or you are in another folder.
 
@@ -19,7 +19,7 @@ The `./` is missing, or you are in another folder.
 ls *.deb
 ```
 
-Fix: go to the folder that holds the file (`cd ~`) and type `sudo apt install ./mt-web_0.12.1-1_amd64.deb` with `./` in front.
+Fix: go to the folder that holds the file (`cd ~`) and type `sudo apt install ./mt-web_0.13.0-1_amd64.deb` with `./` in front.
 
 ### "package architecture (amd64) does not match system (arm64)"
 
@@ -123,6 +123,8 @@ sudo -u mt-web mt-web fingerprint
 | "Cannot connect to ...:8729: Connection refused" | The service `api-ssl` is off on the router, or uses another port. If the router is reached over HTTPS now, open **Basic settings**, tick the router and press **Enable** at `api-ssl`. Otherwise turn it on in WinBox under IP > Services; it needs a certificate |
 | "Connection refused" on another port | The same for `www-ssl` (443), `www` (80) or `api` (8728) |
 | "The router did not answer in time" or "timed out" | A firewall drops the connection, or the address is wrong |
+| "The router could not get the file from this server" at an upload | The router fetches the file from this page, so it must reach the server. Allow the HTTPS port of the page for the address of the router, for example `sudo ufw allow from ROUTER-IP to any port 8480 proto tcp`, and check the way back from the router. Text files up to 60 KB do not need this on RouterOS 7 |
+| "This page itself logs in as ..." | The user of this page on the router is protected. Change it in WinBox, then enter the new one in **Device settings** |
 | "This router has no REST API" | RouterOS 6 and 7.0: choose API-SSL or API in **Device settings** |
 
 RouterOS 7.1 and newer: HTTPS is recommended. API-SSL can do the same, but is not needed.

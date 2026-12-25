@@ -9,7 +9,7 @@ pub type Headers = [(String, String)];
 /// What answers the requests of one connection.
 pub trait Service {
     /// The largest body accepted from this sender.
-    fn max_body(&self, _: &Headers) -> usize {
+    fn max_body(&self, _method: &str, _target: &str, _: &Headers) -> usize {
         MAX_BODY
     }
     fn answer(&self, req: Request) -> Response;
@@ -117,7 +117,7 @@ pub fn serve<S: Read + Write>(stream: S, service: &dyn Service) -> io::Result<()
         };
         let refused = if find(&headers, "transfer-encoding").is_some() {
             Some(411)
-        } else if len > service.max_body(&headers) {
+        } else if len > service.max_body(&method, &target, &headers) {
             Some(413)
         } else {
             None

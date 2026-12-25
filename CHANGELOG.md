@@ -3,6 +3,14 @@
 All published and unpublished versions of MikroTik Web Overseer (`mt-web`), newest first.
 Made from `packaging/debian/changelog` by `packaging/changelog-md.sh`. Do not edit by hand.
 
+## 0.13.0 (2026-12-25)
+
+- New section Users, about the users of the routers themselves, with the tabs Create & Edit Users, Create & Edit Groups and Active Users. The buttons are at the left of each line. The user that this page logs in with, and its group, are protected.
+- Files: new tab Upload. It sends a file of this computer to one router, and compares it afterwards. A file on the router is never replaced.
+- Basic settings: everything except the SI address list is a table now, all with the same columns and square buttons. New: Identity, and LEDs on and off. The tables show what each ticked router has now. The card User is gone, and its saved name and password are deleted from the server.
+- The number at Updates and backups counts all routers with an update, also those that the filters hide.
+- A client is removed together with its last router, so it no longer stays in the filter All clients.
+
 ## 0.12.1 (2026-12-24)
 
 - Webpage users: new section "Log of the users". It shows day by day, with the time, who logged in and out, who added, changed or removed a user, and what each user changed on the routers and on this webpage.

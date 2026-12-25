@@ -44,7 +44,7 @@ Below the list of users, **Log of the users** shows what every user of this webp
 - Passwords, keys and WiFi passphrases are never written into the log.
 - Only changes and logins are recorded, not which pages a user looks at. The exception is a WiFi passphrase that was shown.
 - When a browser is closed without **Log out**, the logout is written when the login runs out (30 minutes without use, if you did not change it). A restart of the program logs everybody out and writes no line for it.
-- The lines are part of the **Log** of this webpage, which keeps the newest 1000 lines. When you have several users, choose more there (up to 10000): **Log**, **Lines kept in this page's log**. Entries from before version 0.12.1 are shown too, with the details they had then.
+- The lines are part of the **Log** of this webpage, which keeps the newest 1000 lines. When you have several users, choose more there (up to 10000): **Log**, **Lines kept in this page's log**. Entries from before version 0.13.0 are shown too, with the details they had then.
 
 ## Export and import
 
@@ -126,4 +126,4 @@ From 0.5.1 on, the page asks `Urajmal/mt-web-overseer`. Version 0.5.0 asked `Ura
 
 - If `Urajmal/mt-web` exists: rename it with `gh repo rename mt-web-overseer -R Urajmal/mt-web`. GitHub then sends git and web visitors of the old name on to the new one. Never create a new repository called `mt-web` afterwards, or that stops.
 - If it does not exist: create `Urajmal/mt-web-overseer`, push the source, then publish with `bash packaging/release.sh --publish`.
-- A server that still runs 0.5.0 may not find the new name by itself. Install the current version by hand once, for example `sudo apt install ./mt-web_0.12.1-1_amd64.deb`. After that, **Check for updates** works.
+- A server that still runs 0.5.0 may not find the new name by itself. Install the current version by hand once, for example `sudo apt install ./mt-web_0.13.0-1_amd64.deb`. After that, **Check for updates** works.

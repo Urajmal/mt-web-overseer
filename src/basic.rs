@@ -8,9 +8,9 @@ use std::net::ToSocketAddrs;
 use std::time::Duration;
 
 /// Everything that Push all does, in this order.
-pub const ALL: [&str; 4] = ["ntp", "logging", "script", "user"];
+pub const ALL: [&str; 3] = ["ntp", "logging", "script"];
 /// What has the buttons Enable and Disable, each run alone and at once.
-pub const SWITCHES: [&str; 4] = ["service", "cloud", "romon", "syncookies"];
+pub const SWITCHES: [&str; 5] = ["service", "cloud", "romon", "syncookies", "leds"];
 /// Services that can be turned on and off here. WinBox is left out on purpose.
 pub const SERVICES: [&str; 7] = ["api", "api-ssl", "www", "telnet", "ftp", "ssh", "www-ssl"];
 
@@ -29,7 +29,7 @@ const POLICY: &str = "ftp,read,write,policy,test";
 
 pub fn default_form() -> Value {
     json!({"ntp": ["ntp1.arnes.si", "ntp2.arnes.si"], "interval": "5m",
-        "lines": 1000, "user": "", "script": ""})
+        "lines": 1000, "script": ""})
 }
 
 pub fn title(what: &str) -> &'static str {
@@ -37,11 +37,10 @@ pub fn title(what: &str) -> &'static str {
         "ntp" => "NTP client",
         "drift" => "NTP drift",
         "cloud" => "Cloud",
-        "cloud-name" => "Cloud DNS name",
         "service" => "IP services",
         "logging" => "Logging",
         "script" => "SI address list",
-        "user" => "User",
+        "leds" => "LEDs",
         "romon" => "RoMON",
         "syncookies" => "TCP SynCookies",
         _ => "",
@@ -59,17 +58,13 @@ pub fn clean_form(b: &Value) -> Res<Value> {
     let Some(lines) = b["lines"].as_u64().filter(|n| (1..=65535).contains(n)) else {
         return fail(400, "input", "Memory lines must be between 1 and 65535");
     };
-    let user = text(b, "user").trim();
-    if user.len() > 64 || user.chars().any(char::is_control) {
-        return fail(400, "input", "The username is too long or has unusual characters");
-    }
     let script = text(b, "script").replace("\r\n", "\n");
     if script.len() > SCRIPT_MAX || script.chars().any(|c| c.is_control() && !"\n\t".contains(c)) {
         return fail(400, "input", "The script is too long or has unusual characters");
     }
     // Kept empty while it is the original one, so that a later version can improve it.
     let script = if script.trim().is_empty() || script.trim() == SCRIPT { "" } else { &script };
-    Ok(json!({"ntp": ntp, "interval": interval, "lines": lines, "user": user, "script": script}))
+    Ok(json!({"ntp": ntp, "interval": interval, "lines": lines, "script": script}))
 }
 
 /// The update interval of Cloud, or an empty text.
@@ -82,10 +77,9 @@ pub fn clean_interval(b: &Value) -> Res<String> {
 }
 
 /// Why a setting cannot be pushed with this form, before any router is asked.
-pub fn problem(what: &str, form: &Value, password: &str) -> Option<&'static str> {
+pub fn problem(what: &str, form: &Value) -> Option<&'static str> {
     match what {
         "ntp" if list(&form["ntp"]).next().is_none() => Some("Enter at least one NTP server"),
-        "user" if text(form, "user").is_empty() || password.is_empty() => Some("Enter a username and a password"),
         w if title(w).is_empty() => Some("Unknown setting"),
         _ => None,
     }
@@ -97,7 +91,7 @@ pub fn lost(e: &Fail) -> bool {
 }
 
 /// Pushes one setting and says what was done.
-pub fn push(c: &Client, d: &Device, what: &str, form: &Value, password: &str) -> Res<String> {
+pub fn push(c: &Client, what: &str, form: &Value) -> Res<String> {
     let set = |path: &str, body: Value| c.call("POST", path, Some(&body), false);
     match what {
         "ntp" => ntp(c, &list(&form["ntp"]).filter_map(Value::as_str).collect::<Vec<_>>()),
@@ -109,10 +103,6 @@ pub fn push(c: &Client, d: &Device, what: &str, form: &Value, password: &str) ->
             std::thread::sleep(Duration::from_secs(2));
             Ok(format!("Drift reset. State now: {}", text(&router(c.get("system/ntp/client"))?, "status")))
         }
-        "cloud-name" => {
-            let v = router(c.get("ip/cloud"))?;
-            Ok(if text(&v, "dns-name").is_empty() { "No DNS name. Is DDNS on?".into() } else { text(&v, "dns-name").into() })
-        }
         "logging" => logging(c, form["lines"].as_u64().unwrap_or(1000)),
         "script" => {
             let source = Some(text(form, "script")).filter(|s| !s.is_empty()).unwrap_or(SCRIPT);
@@ -120,14 +110,6 @@ pub fn push(c: &Client, d: &Device, what: &str, form: &Value, password: &str) ->
             let job = upsert(c, "system/scheduler", SCRIPT_NAME, json!({"start-time": "03:00:00", "interval": "7d",
                 "on-event": format!("/system script run {SCRIPT_NAME}"), "policy": POLICY, "disabled": "false"}))?;
             Ok(format!("Script {SCRIPT_NAME} {script}, weekly job at 03:00 {job}"))
-        }
-        "user" => {
-            let name = text(form, "user");
-            if name == d.user {
-                return fail(400, "input", format!("Skipped: this page itself logs in as {name}"));
-            }
-            let done = upsert(c, "user", name, json!({"group": "full", "password": password}))?;
-            Ok(format!("User {name} {done}, group full"))
         }
         _ => fail(400, "input", "Unknown setting"),
     }
@@ -143,6 +125,7 @@ pub fn switch(c: &Client, d: &Device, what: &str, on: bool, name: &str, interval
         "cloud" if on => cloud_on(c, interval),
         "cloud" => cloud_off(c, d),
         "romon" => set("tool/romon/set", json!({"enabled": word})).map(|_| format!("RoMON is {state}")),
+        "leds" => set("system/leds/settings/set", json!({"all-leds-off": if on { "never" } else { "immediate" }})).map(|_| format!("The LEDs are {state}")),
         "syncookies" => set("ip/settings/set", json!({"tcp-syncookies": word})).map(|_| format!("TCP SynCookies are {state}")),
         _ => fail(400, "input", "Unknown setting"),
     }
@@ -246,6 +229,38 @@ pub fn services(c: &Client) -> Res<Value> {
     let now = router(c.get("ip/service"))?;
     let on = SERVICES.iter().filter_map(|n| Some((n.to_string(), (service(&now, n)?["disabled"] != "true").into())));
     Ok(Value::Object(on.collect()))
+}
+
+/// What the router has now, for the tables of the page. A setting that it does not have, or that its user may not see, is null.
+pub fn now(c: &Client) -> Res<Value> {
+    let part = |path: &str| match c.get(path) {
+        Ok(v) => Ok(v),
+        Err(Error::Router { status, .. }) if status != 401 => Ok(Value::Null),
+        Err(e) => router(Err(e)),
+    };
+    let on = |v: &Value, k: &str| v[k].as_str().map(|s| ["yes", "true"].contains(&s));
+    let services = services(c)?;
+    let identity = part("system/identity")?;
+    let ntp = part("system/ntp/client")?;
+    let servers = match ["servers", "server-dns-names"].into_iter().map(|k| text(&ntp, k)).find(|s| !s.is_empty()) {
+        Some(s) => s.to_string(),
+        // The ntp package of version 6.
+        None => ["primary-ntp", "secondary-ntp"].into_iter().map(|k| text(&ntp, k)).filter(|s| !["", "0.0.0.0"].contains(s)).collect::<Vec<_>>().join(","),
+    };
+    let actions = part("system/logging/action")?;
+    let (cloud, leds) = (part("ip/cloud")?, part("system/leds/settings")?);
+    let (romon, ip) = (part("tool/romon")?, part("ip/settings")?);
+    Ok(json!({
+        "services": services,
+        "identity": identity["name"],
+        "ntp": on(&ntp, "enabled").map(|on| json!({"on": on, "servers": servers})),
+        "lines": list(&actions).find(|a| a["name"] == "memory").map(|a| a["memory-lines"].clone()),
+        "cloud": cloud.is_object().then(|| json!({"on": on(&cloud, "ddns-enabled") == Some(true), "name": text(&cloud, "dns-name")})),
+        // Any other value turns them off, at once or after a while.
+        "leds": leds["all-leds-off"].as_str().map(|v| v == "never"),
+        "romon": on(&romon, "enabled"),
+        "syncookies": on(&ip, "tcp-syncookies"),
+    }))
 }
 
 /// Turns one service on or off.

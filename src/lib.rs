@@ -21,6 +21,7 @@ pub mod status;
 pub mod store;
 pub mod tls;
 pub mod update;
+pub mod upload;
 pub mod web;
 pub mod wifi;
 pub mod wire;

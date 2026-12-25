@@ -390,45 +390,12 @@ td.tools:has(button) { padding-right: 10px; }
 @media (pointer: fine) {
   #view:is([data-section=basic], [data-section=site], [data-section=export]) .part :is(input:not([type=checkbox], [type=radio]), select) { min-height: 28px; }
 }
-#view[data-section=basic] {
-  .parts { grid-template-columns: repeat(auto-fill, minmax(min(360px, 100%), 1fr)); }
-  .parts .bar { flex-wrap: nowrap; gap: 6px; }
-  .parts h2 { white-space: nowrap; }
-  .where { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-}
-
-/* 0.12.0: IP services as a table. Both buttons are in every line, and the one that can be clicked has a colour. */
-.services { font-size: 13.5px; }
-.services th, .services td { padding: 4px 6px; }
-.services :is(th, td):first-child { padding-left: 4px; }
-.services .name { font-weight: 550; white-space: nowrap; }
-.services .change { width: 1%; padding-right: 0; }
-.services .change > div { display: flex; gap: 6px; }
-.services .btn { min-width: 66px; }
-.services .btn:disabled { opacity: .45; }
-.services .btn:first-child:enabled { background: var(--good-soft); border-color: var(--good); color: var(--good-ink); font-weight: 600; }
-.services .btn:last-child:enabled { background: var(--bad-soft); border-color: var(--bad); color: var(--bad-ink); font-weight: 600; }
-.services .btn:enabled:hover { filter: brightness(.95); }
-:root[data-theme="dark"] .services .btn:enabled:hover { filter: brightness(1.2); }
 /* 0.12.0: Online and Offline on the Overview */
 .answers .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--good); }
 .answers .answers-offline .dot { background: var(--bad); }
 .answers .n { font-weight: 400; opacity: .8; }
 .answers .answers-online[aria-pressed="true"] { background: var(--good-soft); color: var(--good-ink); }
 .answers .answers-offline[aria-pressed="true"] { background: var(--bad-soft); color: var(--bad-ink); }
-/* 0.11.0: every column is as high as the highest one. IP services fills its column, and the cards beside each other in the other two have equal heights. */
-#view[data-section=basic] { container: basic / inline-size; }
-.column { display: grid; grid-template-columns: minmax(0, 1fr); grid-row: span 3; grid-template-rows: subgrid; }
-.column > .part:only-child { grid-row: span 3; grid-template-rows: auto 1fr auto; }
-.column.all { grid-column: 1 / -1; grid-row: auto; grid-template-rows: auto; }
-.column.all > .part:only-child { grid-row: auto; }
-/* Room for two columns: the third one goes below them, with its cards in a row. */
-@container basic (min-width: 730px) and (max-width: 1099.9px) {
-  .column:nth-child(3) { grid-column: 1 / -1; grid-row: auto; gap: 10px; grid-template: auto / repeat(auto-fit, minmax(290px, 1fr)); }
-}
-.column .part { grid-template-columns: minmax(0, 1fr); }
-.column textarea { min-height: 170px; }
-
 /* 0.9.1: the menu slides when it folds and unfolds. app.js sets "folding" only while it moves. */
 @media (min-width: 861px) {
   aside { overflow: hidden; }
@@ -452,3 +419,39 @@ td.tools:has(button) { padding-right: 10px; }
 #user-log { grid-template-columns: minmax(0, 1fr); margin-block: 10px; }
 #user-log .scroll { max-height: 60vh; overflow: auto; }
 #user-log input[type=date] { width: auto; }
+
+/* 0.13.0: Basic settings as tables. All tables have the same columns, so names, states, boxes and buttons are below each other. */
+#view[data-section=basic] { container: basic / inline-size; }
+.blocks { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px 14px; align-items: start; }
+@container basic (min-width: 1040px) { .blocks { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.blocks .column { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; align-content: start; }
+.block > .card { overflow: hidden; }
+.block > p { margin: 4px 0 0; padding: 0 12px; font-size: 12.5px; }
+.block-title { display: flex; align-items: baseline; gap: 10px; padding: 5px 12px; background: var(--accent-soft); color: var(--accent-ink); border-bottom: 1px solid var(--line); }
+.block-title h2 { font-size: 15px; }
+.block-title .muted { font-size: 12px; color: inherit; opacity: .75; }
+.settings { table-layout: fixed; min-width: 520px; }
+.settings td { height: 36px; overflow-wrap: anywhere; }
+.settings .name { font-weight: 550; }
+.settings col.s-name { width: 21%; } .settings col.s-status { width: 21%; } .settings col.s-do { width: 82px; }
+.settings :is(input, select) { min-height: 28px; font-size: 13px; }
+.settings .do { padding-right: 12px; position: sticky; right: 0; background: var(--surface); }
+.settings tbody tr:hover .do { background: var(--hover); }
+.settings .do > div { display: flex; justify-content: flex-end; gap: 6px; }
+.btn.square { width: 28px; min-height: 28px; border-radius: 7px; }
+.btn.square svg { width: 16px; height: 16px; }
+.btn.square:disabled { opacity: .4; }
+.btn.square.on:enabled { background: var(--good-soft); border-color: var(--good); color: var(--good-ink); }
+.btn.square.off:enabled { background: var(--bad-soft); border-color: var(--bad); color: var(--bad-ink); }
+.btn.square.push:enabled { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-ink); }
+.btn.square:enabled:hover { filter: brightness(.95); }
+:root[data-theme="dark"] .btn.square:enabled:hover { filter: brightness(1.2); }
+.cloud-name { font-size: 12px; }
+/* 0.13.0: Users have their buttons at the left */
+td.tools.left { position: static; text-align: left; padding-left: 8px; }
+.flags { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); }
+/* 0.13.0: Upload */
+.banner.good { background: var(--good-soft); color: var(--good-ink); }
+.upload { max-width: 760px; }
+.pick-file { align-items: center; }
+.pick-file span { min-width: 0; overflow-wrap: anywhere; }

@@ -15,6 +15,12 @@ const sameText = () => { const odd = all('#view .part :is(p, small, label, dt, d
 // Basic settings: a card by its title, and an Enable or Disable button by its full name.
 const part = (title) => all('.part').find((p) => p.querySelector('h2').textContent === title);
 const flip = (label) => document.querySelector(`#view button[aria-label="${label}"]`).click();
+// Upload, Users and the states in Basic settings.
+const give = (name, data) => { const d = new DataTransfer(); d.items.add(new File([data], name)); const p = document.getElementById('upload-file'); p.files = d.files; p.dispatchEvent(new Event('change')); };
+const lineOf = (...words) => all('tbody tr').find((r) => words.every((w) => r.textContent.includes(w)));
+const usable = (n) => ['Enable', 'Disable'].filter((x) => !document.querySelector(`#view button[aria-label="${x} ${n}"]`).disabled).join();
+const status = (n) => { const b = all('.settings tbody tr').find((r) => r.cells[0].textContent === n).cells[1].firstChild; return `${b.textContent} ${b.className}`; };
+const allBytes = Uint8Array.from({ length: 200000 }, (_, i) => i % 256);
 const closed = () => until('dialogs closed', () => !top());
 // How many routers the demo has now: the steps before add one.
 const routerCount = () => all('#device option').length - 1;
@@ -158,6 +164,8 @@ find('lake recep'); check(seen() === 'Reception', `by two words: ${seen()}`);
 find('nothing like this'); check(document.body.textContent.includes('No router matches'), 'nothing found');
 find('');
 pick('client', 'Example Hotel'); await until('one client', () => seen() === 'Reception,Pool house');
+await sleep(500);
+check(document.querySelector('#nav a.pinned .count').textContent === '4', 'the updates of all routers are counted, also behind a filter: ' + document.querySelector('#nav a.pinned .count').textContent);
 pick('client', 'All clients'); pick('place', 'Town'); await until('one place', () => seen() === 'Office,Workshop');
 pick('place', 'All locations'); await until('all', () => all('.device').length === 5);
 
@@ -172,7 +180,7 @@ await click('Close', top);
 await closed();
 all('.pick-one').filter((x) => x.checked).forEach((x) => x.click());
 all('.device a.open')[2].click();
-await until('router page', () => all('.tile').length === 15 && document.querySelector('.device.online'));
+await until('router page', () => all('.tile').length === 16 && document.querySelector('.device.online'));
 check(document.getElementById('title').textContent === 'Overview' && document.getElementById('selected').textContent.includes('Workshop \u00b7 Example Garage') && document.title.startsWith('Workshop - ') && document.body.textContent.includes('encrypted only by the tunnel'), 'title and warning');
 
 //# 01d2-router-tile
@@ -611,6 +619,79 @@ await closed();
 await until('gone', () => all('tbody tr').length && !all('tbody tr').some((r) => r.textContent.includes('Office') && r.textContent.includes('notes.txt')));
 check(all('tbody tr').some((r) => r.textContent.includes('Branch') && r.textContent.includes('notes.txt')), 'only on that router');
 
+//# 21d-upload
+check(all('.tabs button').map((b) => b.textContent).join() === 'Files on device,Upload', 'two tabs');
+await click('Upload');
+await until('form', () => document.getElementById('upload-file'));
+check(btn('Choose file') && btn('Upload', document.querySelector('.upload')).disabled, 'nothing to upload yet');
+const target = document.getElementById('upload-device');
+target.value = 'demo1'; target.dispatchEvent(new Event('change'));
+await until('folders', () => [...document.getElementById('upload-folder').options].some((o) => o.textContent === 'skins'));
+give('setup.rsc', '/ip address print\r\n');
+await click('Upload to Office');
+await until('there', () => document.querySelector('.upload .banner.good')?.textContent.includes('setup.rsc is on Office'));
+check(document.querySelector('.upload .banner.good').textContent.includes('identical'), 'compared');
+// Every byte value: the router fetches this one itself.
+give('packet.npk', allBytes);
+document.getElementById('upload-folder').value = 'skins/';
+await click('Upload to Office');
+await until('there', () => document.querySelector('.upload .banner.good')?.textContent.includes('skins/packet.npk is on Office'));
+
+//# 21e-upload-twice
+give('packet.npk', allBytes);
+await click('Upload to Office');
+await until('refused', () => document.querySelector('.upload .banner')?.textContent.includes('already on this router'));
+
+//# 21f-uploaded
+await click('Files on device');
+await row('skins/packet.npk');
+await row('setup.rsc');
+
+//# 21g-router-users
+await go('#/router-users', 'anna');
+check(all('.tabs button').map((b) => b.textContent).join() === 'Create & Edit Users,Create & Edit Groups,Active Users', 'three tabs');
+check(all('tbody tr:not([hidden])').filter((r) => r.cells.length > 1).every((r) => r.cells[0].querySelectorAll('button').length === 3), 'the buttons are in the first column');
+const own = lineOf('Office', 'Login of this page');
+check(btn('Edit', own) && all('button:disabled', own).length === 2, 'the login of this page cannot be disabled or removed');
+await click('Disable', () => lineOf('Office', 'anna'));
+await click('Disable on Office', top);
+await closed();
+await until('off', () => lineOf('Office', 'anna')?.classList.contains('off'));
+
+//# 21h-router-user-form
+await click('Add user');
+await until('form', top);
+set('Name', 'bob'); set('Group', 'read'); set('Password', 'only-a-test');
+await click('Review change', top);
+await until('question', () => top().textContent.includes('(the new password)'));
+check(!top().textContent.includes('only-a-test'), 'the password is not shown');
+
+//# 21i-router-groups
+all('dialog').forEach((d) => d.close());
+await click('Create & Edit Groups');
+await row('backup');
+check(!all('tbody .chips span').some((x) => x.textContent.startsWith('!')), 'only the rights that a group has');
+await click('Edit', () => lineOf('Office', 'backup'));
+await until('form', top);
+check(all('.flags input', top()).length === 17 && all('.flags input:checked', top()).length === 6, 'one tick for each right');
+
+//# 21j-router-group-change
+all('.flags label', top()).find((l) => l.textContent === 'ftp').click();
+await click('Review change', top);
+await click('Apply on Office', top);
+await closed();
+await until('changed', () => lineOf('Office', 'backup')?.textContent.includes('ftp'));
+
+//# 21k-active-users
+await click('Active Users');
+await row('winbox');
+await until('login of anna', () => lineOf('Office', 'anna'));
+await click('Log out', () => lineOf('Office', 'anna'));
+await until('question', () => top()?.textContent.includes('Log out anna?'));
+await click('Log out from Office', top);
+await closed();
+await until('gone', () => all('tbody tr').length && !lineOf('Office', 'anna'));
+
 //# 22-offline-device-form
 await go("#/overview", "Office");
 await click("Add device");
@@ -671,26 +752,28 @@ await until('done', () => top().textContent.includes('is now reached over API-SS
 await click('Close', top);
 await until('encrypted', () => document.querySelector('.device.online') && !document.body.textContent.includes('not encrypted'));
 
-//# 24a-basic-cards
+//# 24a-basic-tables
 all("dialog").forEach((d) => d.close());
 await go("#/basic", "SI address list");
 sameText();
-check(new Set(all(".parts .part").map((p) => p.offsetLeft)).size === 3, "three cards next to each other, like on DNS");
-const columns = all(".parts > .column:not(.all)");
-const edge = (el, side) => Math.round(el.getBoundingClientRect()[side]);
-check(columns[0].querySelector("h2").textContent === "IP services", "IP services is on the left");
-check(new Set(columns.map((x) => edge(x.lastElementChild, "bottom"))).size === 1 && new Set(columns.map((x) => edge(x.firstElementChild, "top"))).size === 1, "the three columns have one height: " + columns.map((x) => edge(x.lastElementChild, "bottom")));
-check([0, 1, 2].every((i) => edge(columns[1].children[i], "top") === edge(columns[2].children[i], "top")), "cards beside each other start on one line");
-check(all(".services tbody td:first-child").map((x) => x.textContent).join() === "api,api-ssl,www,www-ssl,telnet,ssh,ftp", "www beside www-ssl");
-check(all(".where").every((x) => x.scrollWidth <= x.clientWidth), "nothing is cut off");
-const wider = all(".part").flatMap((p) => all("button, textarea, input", p).filter((x) => x.getBoundingClientRect().right > p.getBoundingClientRect().right - 8));
-check(!wider.length, "outside of its card: " + wider.map((x) => x.textContent));
+const tables = all('.block');
+check(tables.map((b) => b.querySelector('h2').textContent).join() === 'IP services,RoMON,TCP SynCookies,NTP client,Logging,Cloud,LEDs,Identity', 'tables: ' + tables.map((b) => b.querySelector('h2').textContent));
+check(all('.part h2').map((x) => x.textContent).join() === 'Push to,SI address list' && !part('User'), 'one card is left, and no User');
+check(all('tbody tr', tables[0]).map((r) => r.cells[0].textContent).join() === 'api,api-ssl,www,www-ssl,telnet,ssh,ftp', 'seven services');
+// In each of the two columns, all names, states and buttons are exactly below each other.
+for (const column of all('.blocks .column')) {
+  for (const n of [0, 1]) check(new Set(all('thead tr', column).map((r) => `${Math.round(r.cells[n].getBoundingClientRect().left)} ${Math.round(r.cells[n].getBoundingClientRect().width)}`)).size === 1, `column ${n + 1} has one place and width`);
+  check(new Set(all('.do', column).filter((x) => x.querySelector('button')).map((x) => Math.round(all('button', x).at(-1).getBoundingClientRect().right))).size === 1, 'the last buttons are below each other');
+}
+check(all('.blocks .do button').every((b) => b.offsetWidth === 28 && b.offsetHeight === 28 && !b.textContent && b.title && b.getAttribute('aria-label')), 'square buttons with an icon and a tooltip');
+check(!all('.blocks .scroll').some((x) => x.scrollWidth > x.clientWidth), 'every table fits');
+check(document.querySelector('[aria-label="Server 1"]').value === 'ntp1.arnes.si' && document.querySelector('[aria-label="Server 2"]').value === 'ntp2.arnes.si', 'the servers are filled in');
 
 //# 24a-basic
 const tick = (name) => { const l = all(".ticks .tick").find((x) => x.textContent.startsWith(name)); if (!l.querySelector("input").checked) l.querySelector("input").click(); };
 tick("Garage"); tick("Workshop");
-set("Server 1", "192.0.2.1");
-await click("Push", () => all(".part").find((p) => p.querySelector("h2").textContent === "NTP client"));
+document.querySelector('[aria-label="Server 1"]').value = "192.0.2.1";
+await click("Push NTP client");
 await until("confirm", () => top()?.textContent.includes("On these routers:"));
 check(all("dialog li").some((l) => l.textContent.includes("Workshop")) && all("dialog li").some((l) => l.textContent.includes("Garage")), "both are named");
 
@@ -700,28 +783,49 @@ await until("results", () => all("#results tr").length === 2 && !document.queryS
 check(all("#results .good").length >= 1, "pushed");
 
 //# 24a-basic-services
-const shown = (n) => ['Enable', 'Disable'].filter((x) => !document.querySelector(`#view button[aria-label="${x} ${n}"]`).disabled).join();
-const status = (n) => { const b = all('.services tbody tr').find((r) => r.cells[0].textContent === n).cells[1].firstChild; return `${b.textContent} ${b.className}`; };
 const only = (name) => all('#push-to .tick').forEach((l) => { const x = l.querySelector('input'); if (x.checked !== l.textContent.startsWith(name)) x.click(); });
 only('Office');
-await until('state', () => shown('telnet') === 'Enable');
-check(shown('ssh') === 'Disable' && shown('www-ssl') === '', 'one button each, and the own service stays on');
-check(all('.services thead th').slice(0, 2).map((x) => x.textContent).join() === 'Service,Status', 'columns');
+await until('state', () => usable('telnet') === 'Enable');
+check(usable('ssh') === 'Disable' && usable('www-ssl') === '', 'one button each, and the own service stays on');
 check(status('telnet') === 'Off badge bad' && status('ssh') === 'On badge good', `red Off and green On: ${status('telnet')}, ${status('ssh')}`);
-check(all('.services button').every((b) => b.checkVisibility()), 'both buttons in every line');
 const paper = (n) => getComputedStyle(document.querySelector(`#view button[aria-label="${n}"]`)).backgroundColor;
 check(paper('Enable telnet') !== paper('Disable telnet') && paper('Disable ssh') !== paper('Enable ssh'), 'the button that can be clicked is highlighted');
 flip('Enable telnet');
-await until('turned', () => shown('telnet') === 'Disable' && status('telnet') === 'On badge good');
+await until('turned', () => usable('telnet') === 'Disable' && status('telnet') === 'On badge good');
 flip('Disable telnet');
-await until('turned back', () => shown('telnet') === 'Enable');
+await until('turned back', () => usable('telnet') === 'Enable');
+
+//# 24a-basic-leds
+await until('leds on', () => status('All LEDs') === 'On badge good');
+flip('Disable all LEDs');
+await until('leds off', () => status('All LEDs') === 'Off badge bad' && usable('all LEDs') === 'Enable');
+flip('Enable all LEDs');
+await until('leds on again', () => status('All LEDs') === 'On badge good');
+
+//# 24a-basic-picture
+// The picture for README.md: from the top, without messages.
+await until('messages gone', () => !document.querySelector('.toast'));
+document.querySelector('[aria-label="Server 1"]').value = 'ntp1.arnes.si';
+scrollTo(0, 0);
+
+//# 24a-basic-identity
+const box = document.querySelector('[aria-label="New identity of Office"]');
+check(box.closest('tr').cells[1].textContent === 'Office', 'the identity now');
+box.value = 'Office-2'; box.dispatchEvent(new Event('input'));
+await click('Push the identity to Office');
+await until('question', () => top()?.textContent.includes('Office-2'));
+await click('Push to Office', top);
+await closed();
+await until('new identity', () => box.closest('tr').cells[1].textContent === 'Office-2' && box.value === '');
+box.value = 'Office'; box.dispatchEvent(new Event('input'));
+await click('Push the identity to Office');
+await click('Push to Office', top);
+await closed();
+await until('old identity', () => box.closest('tr').cells[1].textContent === 'Office');
 
 //# 24a-basic-switch
 all('#push-to .tick').forEach((l) => { const x = l.querySelector('input'); if (x.checked !== /^(Garage|Workshop)/.test(l.textContent)) x.click(); });
 const before = all('#results tr').length;
-check(!['Cloud', 'IP services', 'RoMON', 'TCP SynCookies'].some((t) => btn('Push', part(t))), 'no Push on cards with Enable and Disable');
-check(['NTP client', 'Logging', 'User', 'SI address list'].every((t) => btn('Push', part(t))), 'Push stays on these');
-check(all('.services tbody tr').length === 7 && all('.services button').length === 14, 'two buttons for every service');
 // Three clicks at once wait for each other: a router takes one change at a time.
 flip('Enable api-ssl'); flip('Enable RoMON'); flip('Enable TCP SynCookies');
 check(!top(), 'no question');
@@ -730,9 +834,10 @@ check(!document.querySelector('#results').textContent.includes('is running on th
 check(/api-ssl (is|was already) on/.test(document.querySelector('#results').textContent) && document.querySelector('#results').textContent.includes('TCP SynCookies are on'), 'results');
 
 //# 24a-basic-cloud
-set("Update interval", "5m");
+document.querySelector('[aria-label="Update interval"]').value = '5m';
 flip('Enable Cloud');
 await until('on', () => document.querySelector('#results').textContent.includes('DDNS is on: demo0000.sn.mynetname.net, every 5m'));
+await until('its name', () => document.querySelector('.cloud-name').textContent.includes('demo0000.sn.mynetname.net'));
 flip('Disable Cloud');
 await until('off', () => document.querySelector('#results').textContent.includes('The update interval is removed'));
 
@@ -935,7 +1040,7 @@ check(document.getElementById('user-log-who').value === 'viewer', 'the user is c
 await go('#/about', 'What is new');
 const aboutText = document.getElementById('view').textContent;
 check(document.querySelector('#nav a[aria-current]').getBoundingClientRect().bottom <= innerHeight, 'the open entry is in view');
-for (const x of ['MikroTik Web Overseer', '0.12.1', 'Log of the users', 'Urajmal', 'The demo cannot be updated', 'New section WireGuard', 'MIT License', 'github.com/Urajmal/mt-web-overseer', '/usr/share/doc/mt-web/copyright']) check(aboutText.includes(x), x);
+for (const x of ['MikroTik Web Overseer', '0.13.0', 'Log of the users', 'Urajmal', 'The demo cannot be updated', 'New section Users', 'MIT License', 'github.com/Urajmal/mt-web-overseer', '/usr/share/doc/mt-web/copyright']) check(aboutText.includes(x), x);
 
 //# 26g-read-login
 await click('Log out');
@@ -964,7 +1069,16 @@ check(!btn('Install') && !btn('Both') && !btn('Update selected') && !all('#saved
 
 //# 26k-read-basic
 await go('#/basic', 'nothing can be changed here');
-check(all('#view button, #view input, #view textarea').every((x) => x.disabled), 'all switched off');
+check(all('#view button, #view input, #view textarea, #view select').filter((x) => !x.closest('#which')).every((x) => x.disabled), 'all switched off');
+all('#push-to input').forEach((x) => { if (!x.checked) x.click(); });
+await until('states', () => all('.settings .badge').some((x) => x.textContent === 'On: 3 of 3 known'));
+check(all('#view button, #view input, #view textarea, #view select').filter((x) => !x.closest('#which')).every((x) => x.disabled), 'still switched off');
+
+//# 26k2-read-router-users
+await go('#/router-users', 'anna');
+check(!all('td.tools').length && !btn('Add user'), 'no buttons to change users');
+await go('#/files', 'daily.backup');
+check(!all('.tabs').length && !btn('Upload'), 'no upload');
 
 //# 26l-owner-again
 await click('Log out');
@@ -1137,6 +1251,14 @@ check(document.documentElement.scrollWidth <= innerWidth, 'page is wider than th
 await go('#/users', 'These users can log in');
 check(document.documentElement.scrollWidth <= innerWidth, 'page is wider than the phone');
 
+//# 29d2-phone-router-users
+await go('#/router-users', 'anna');
+check(document.documentElement.scrollWidth <= innerWidth, 'page is wider than the phone');
+
+//# 29d3-phone-basic
+await go('#/basic', 'SI address list');
+check(document.documentElement.scrollWidth <= innerWidth, 'page is wider than the phone');
+
 //# 29f-phone-export
 await go('#/export', `with all ${routerCount()} routers`);
 check(document.documentElement.scrollWidth <= innerWidth, 'page is wider than the phone');
@@ -1187,6 +1309,14 @@ await click('Load the new values', top);
 await closed();
 await row('192.168.20.70-192.168.20.80');
 
+
+//# 30b-client-gone
+await go('#/overview', 'Garage');
+check(all('#client option').some((o) => o.textContent === 'New Client'), 'in the filter');
+await click('Remove', () => all('.device').find((d) => d.querySelector('h2').textContent === 'Garage'));
+await click('Remove device', top);
+await closed();
+await until('gone', () => !all('#client option').some((o) => o.textContent === 'New Client'));
 
 //# 31-logged-out
 await click("Log out");

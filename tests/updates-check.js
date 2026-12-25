@@ -193,7 +193,9 @@ const clients = [...document.getElementById('client').options].map((o) => o.valu
 const seen = [];
 for (const c of clients) {
   await pick('client', c);
-  await countFits();
+  // Since 0.13.0 the filters do not change the count: it is about all routers.
+  await sleep(300);
+  check(navCount() === '4', `count ${navCount()} behind the filter`);
   seen.push(`${rows().length}/${navCount() || 0}`);
 }
 await pick('client', '');

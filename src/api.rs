@@ -14,6 +14,7 @@ use crate::secure;
 use crate::site::Site;
 use crate::status::Status;
 use crate::store::{Customer, Data, Device, Proto, Store, KINDS};
+use crate::upload::{self, MAX_UPLOAD};
 use crate::wifi;
 use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, HashMap};
@@ -53,6 +54,8 @@ pub struct App {
     pub(crate) status: Status,
     store: Mutex<Store>,
     pub(crate) clients: Mutex<HashMap<String, Arc<Client>>>,
+    /// Files that a router is getting from this server right now, by their secret address.
+    pub(crate) uploads: Mutex<HashMap<String, Arc<Vec<u8>>>>,
     /// This page's own certificate and key files, when one was set with `mt-web use-cert`.
     own_cert: Option<(std::path::PathBuf, std::path::PathBuf)>,
 }
@@ -131,7 +134,7 @@ fn admin_only(method: &str, parts: &[&str]) -> bool {
 fn may_read(method: &str, parts: &[&str]) -> bool {
     matches!(
         (method, parts),
-        ("GET", ["session" | "info" | "cards" | "updates" | "backups" | "log" | "traffic" | "basic" | "services" | "about"] | ["rows", _])
+        ("GET", ["session" | "info" | "cards" | "updates" | "backups" | "log" | "traffic" | "basic" | "about"] | ["basic", "now"] | ["rows", _])
             | ("POST", ["logout" | "check"] | ["updates", "check"])
     )
 }
@@ -188,6 +191,7 @@ impl App {
             schema: serde_json::from_str(SCHEMA).expect("schema.json"),
             store: Mutex::new(Store::open(&config.data)?),
             clients: Mutex::new(HashMap::new()),
+            uploads: Mutex::default(),
             own_cert: config.cert.clone(),
         })
     }
@@ -291,8 +295,12 @@ impl App {
     }
 
     /// Strangers may only send something as small as a login.
-    pub fn max_body(&self, headers: &Headers) -> usize {
-        if self.auth.check(crate::http::find(headers, "cookie"), false).is_some() { MAX_BODY } else { 8192 }
+    pub fn max_body(&self, method: &str, target: &str, headers: &Headers) -> usize {
+        match self.auth.check(crate::http::find(headers, "cookie"), false) {
+            None => 8192,
+            Some(who) if who.group == Group::Full && method == "POST" && target.starts_with("/api/upload?") => MAX_UPLOAD,
+            Some(_) => MAX_BODY,
+        }
     }
 
     /// An IP address is safe, because a foreign website can only point its own *name* at this server.
@@ -313,6 +321,8 @@ impl App {
         let host = req.header("host").unwrap_or("");
         let mut res = if !self.own_host(host) {
             refuse("This name is not allowed for this page. Open it with the IP address, or add the name to MT_WEB_HOSTS in the settings file")
+        } else if req.path.starts_with(upload::PATH) {
+            self.offered(&req.method, &req.path)
         } else if !req.path.starts_with("/api/") {
             page(&req)
         } else if req.header("origin").is_some_and(|o| !o.eq_ignore_ascii_case(&format!("https://{host}")))
@@ -322,7 +332,7 @@ impl App {
         } else if req.header("x-mt-web") != Some("1") {
             refuse("The X-MT-Web header is missing")
         } else {
-            self.api(&req, peer).unwrap_or_else(|(status, body)| Response::json(status, &body))
+            self.api(req, peer).unwrap_or_else(|(status, body)| Response::json(status, &body))
         };
         for (k, v) in [
             ("Cache-Control", "no-store"),
@@ -337,7 +347,10 @@ impl App {
         res
     }
 
-    fn api(self: &Arc<App>, req: &Request, peer: IpAddr) -> Res<Response> {
+    fn api(self: &Arc<App>, mut req: Request, peer: IpAddr) -> Res<Response> {
+        // The body of an upload is the file itself.
+        let file = if req.path == "/api/upload" { std::mem::take(&mut req.body) } else { Vec::new() };
+        let req = &req;
         let body: Value = if req.body.is_empty() {
             Value::Null
         } else {
@@ -520,13 +533,14 @@ impl App {
             ("POST", ["rows", table, op]) => ok(self.change(self.table(table)?, op, &body)?),
             ("GET", ["basic"]) => {
                 let store = self.store();
-                ok(json!({"form": store.data.basic, "password": !store.data.basic_password.is_empty(), "script": basic::SCRIPT}))
+                ok(json!({"form": store.data.basic, "script": basic::SCRIPT}))
             }
-            // Which services are on, for the buttons Enable and Disable. `own` is the one this page uses.
-            ("GET", ["services"]) => ok(self.each(req, &who, |c| Ok(json!({"services": basic::services(c)?})))?),
+            // What each router has now, for the tables of Basic settings.
+            ("GET", ["basic", "now"]) => ok(self.each(req, &who, basic::now)?),
             ("POST", ["basic"]) => ok(if body.get("switch").is_some() { self.switch_basic(&body)? } else { self.push_basic(&body, who.admin)? }),
             ("GET", ["passphrase"]) => ok(self.show_passphrase(req.param("device").unwrap_or(""), req.param("id").unwrap_or(""))?),
             ("POST", ["passphrase"]) => ok(self.set_passphrase(&body)?),
+            ("POST", ["upload"]) => ok(self.upload(req.param("device").unwrap_or(""), req.param("name").unwrap_or(""), file)?),
             ("GET", ["download"]) => {
                 let (_, client) = self.device(req.param("device").unwrap_or(""))?;
                 let bytes = download(&client, req.param("id").unwrap_or(""))?;
@@ -635,6 +649,7 @@ impl App {
         let mut store = self.store();
         let mut data = store.data.clone();
         let out = f(&mut data);
+        data.drop_empty_clients();
         // A hub that was removed has to be chosen again.
         if data.hub != "none" && !data.devices.iter().any(|d| d.id == data.hub) {
             data.hub.clear();
@@ -981,6 +996,12 @@ impl App {
             return Ok(json!({"row": result?}));
         }
 
+        if path == "user/active" {
+            let result = close_session(&client, b);
+            self.record(&device, t, op, &b["original"], &Value::Null, &result);
+            return result;
+        }
+
         if path == "file" {
             let result = delete_file(&client, b);
             self.record(&device, t, op, &json!({".id": b["id"], "name": b["original"]["name"]}), &Value::Null, &result);
@@ -1006,6 +1027,8 @@ impl App {
             return fail(400, "input", "This row does not belong to this table");
         }
         unchanged(t, b, &cur)?;
+
+        own_account(&device, &client, path, op, &cur, &values)?;
 
         let (new, result) = match op {
             "edit" | "disable" => {
@@ -1174,14 +1197,12 @@ impl App {
         let form = basic::clean_form(&b["form"])?;
         let (device, c) = self.device(text(b, "device"))?;
         let _hold = self.hold(&device.id, "A push of Basic settings")?;
-        let typed = text(b, "password");
-        let password = if typed.is_empty() { self.store().data.basic_password.clone() } else { typed.to_string() };
         let asked: Vec<&str> = list(&b["what"]).filter_map(Value::as_str).collect();
-        let what: Vec<&str> = ["drift", "cloud-name"].into_iter().chain(basic::ALL).filter(|w| asked.contains(w)).collect();
+        let what: Vec<&str> = ["drift"].into_iter().chain(basic::ALL).filter(|w| asked.contains(w)).collect();
         if what.is_empty() || what.len() != asked.len() {
             return fail(400, "input", "Unknown setting");
         }
-        if let Some(p) = what.iter().find_map(|w| basic::problem(w, &form, &password)) {
+        if let Some(p) = what.iter().find_map(|w| basic::problem(w, &form)) {
             return fail(400, "input", p);
         }
         // The form is remembered for the next time.
@@ -1190,13 +1211,13 @@ impl App {
         if !admin {
             kept["script"] = self.store().data.basic["script"].as_str().unwrap_or("").into();
         }
-        let changed = { let s = self.store(); s.data.basic != kept || s.data.basic_password != password };
+        let changed = self.store().data.basic != kept;
         if changed {
-            self.update(|data| (data.basic, data.basic_password) = (kept, password.clone()))?;
+            self.update(|data| data.basic = kept)?;
         }
         let mut results = Vec::new();
         for (i, w) in what.iter().enumerate() {
-            let result = basic::push(&c, &device, w, &form, &password).map_err(|e| without(e, &password));
+            let result = basic::push(&c, w, &form);
             self.log_basic(&device, w, &result);
             let stop = result.as_ref().is_err_and(basic::lost);
             results.push(basic_line(w, result));
@@ -1525,6 +1546,40 @@ fn move_row(c: &Client, t: &Value, id: &str, b: &Value) -> Res<Value> {
         return fail(502, "router", "The router accepted the command, but the order is not as expected. Reload and check it");
     }
     Ok(Value::Null)
+}
+
+/// The login of this page on the router must keep working: without it, nobody could undo the change from here.
+fn own_account(d: &Device, c: &Client, path: &str, op: &str, cur: &Value, values: &Map<String, Value>) -> Res<()> {
+    let changes = |k: &&str| values.get(*k).is_some_and(|v| !(k == &"password" && v == "") && v.as_str() != Some(text(cur, k)));
+    match path {
+        "user" if cur["name"] == d.user.as_str() && (op != "edit" || ["name", "group", "password", "address"].iter().any(|k| changes(&k))) => {
+            fail(400, "input", format!("This page itself logs in as {}, so only the comment of this user can be changed here", d.user))
+        }
+        "user/group" if op == "remove" || ["name", "policy"].iter().any(|k| changes(&k)) => {
+            let users = router(c.get("user"))?;
+            let own = list(&users).find(|u| u["name"] == d.user.as_str());
+            if own.is_some_and(|u| u["group"] == cur["name"]) {
+                return fail(400, "input", format!("The login of this page, {}, is in this group, so its name and rights cannot be changed here", d.user));
+            }
+            Ok(())
+        }
+        _ => Ok(()),
+    }
+}
+
+/// Ends one login on the router, after checking that the id still belongs to the login shown on the page.
+fn close_session(c: &Client, b: &Value) -> Res<Value> {
+    let (id, seen) = (text(b, "id"), &b["original"]);
+    let now = router(c.get("user/active"))?;
+    if !is_id(id) || !list(&now).any(|r| r[".id"] == id && ["name", "when", "address", "via"].iter().all(|k| r[*k] == seen[*k])) {
+        return fail(409, "conflict", "This login has already ended");
+    }
+    match c.call("DELETE", &format!("user/active/{id}"), None, false) {
+        // Versions before 2026 have another command for it.
+        Err(Error::Router { status, .. }) if status != 401 => written(c.call("POST", "user/active/request-logout", Some(&json!({"numbers": id})), false))?,
+        r => written(r)?,
+    };
+    Ok(json!({"row": null}))
 }
 
 /// Deletes one file on the router, after checking that it is still the one shown on the page, and proves that it is gone.
