@@ -26,6 +26,8 @@ All pictures are from the demo, with simulated routers.
 | **WireGuard:** interfaces and peers of every router, connected peers in green | **Log of the users:** who logged in and out, and what each user changed, day by day |
 | ![Users of the routers](docs/images/router-users.png) | ![Upload of a file](docs/images/upload.png) |
 | **Users:** the users, groups and logins of the routers themselves | **Files, Upload:** a file of your computer goes to a router and is compared |
+| ![New admin user on several routers](docs/images/push-admin.png) | ![Interfaces of all routers](docs/images/interfaces.png) |
+| **Push admin user:** one new user on several routers, with its own password on each | **Interfaces:** the routers of each client, divided by a border |
 
 ## Download and manual
 
@@ -33,8 +35,8 @@ Each [release on GitHub](https://github.com/Urajmal/mt-web-overseer/releases/lat
 
 | File | What it is |
 |---|---|
-| `mt-web_0.13.0-1_amd64.deb` | The Ubuntu package (amd64) |
-| `mt-web_0.13.0-1_amd64.deb.sig` | Its signature. Updates from the page install only signed packages |
+| `mt-web_0.14.0-1_amd64.deb` | The Ubuntu package (amd64) |
+| `mt-web_0.14.0-1_amd64.deb.sig` | Its signature. Updates from the page install only signed packages |
 | `SHA256SUMS` | Checksums of all files: `sha256sum -c --ignore-missing SHA256SUMS` checks the ones you downloaded |
 | `MikroTik-Web-Overseer-Manual.pdf` | All manuals below in one PDF |
 | `MikroTik-Web-Overseer.nfo` | One page: what it does, install, first steps |
@@ -46,10 +48,10 @@ What changed in each version: [CHANGELOG.md](CHANGELOG.md).
 
 ### With the package (easiest)
 
-`dist/` holds the package `mt-web_0.13.0-1_amd64.deb` and seven manuals. Copy the package to the server and run:
+`dist/` holds the package `mt-web_0.14.0-1_amd64.deb` and seven manuals. Copy the package to the server and run:
 
 ```
-sudo apt install ./mt-web_0.13.0-1_amd64.deb
+sudo apt install ./mt-web_0.14.0-1_amd64.deb
 sudo -u mt-web mt-web set-login
 sudo systemctl restart mt-web
 ```
@@ -240,7 +242,9 @@ Backups hold passwords and keys. The program never deletes them by itself, so lo
 - **Cards:** all cards have the same size and fill the window; Small, Medium and Large choose how much is on them. The client and the location are the small line under the name. Each card has **Connect**, then **Restart**, **Shutdown**, **Device settings**, **Copy address**, **Rename** (the router's name, System > Identity) and **Remove** (from this page only; nothing changes on the router). **List** shows one table per client, and there a client can be renamed or removed. A client also goes with its last router.
 - **Online and Offline:** the two buttons beside the search of the Overview show only the routers that are online, or only those that are not. They work together with the search and the filters at the top right, and each shows how many routers it has. Click the same button again to see all. Offline also shows routers marked **problem**, which answer with an error; a router that is still being checked is in neither.
 - **Restart and Shutdown** ask first and are written to the log. They are off while a router does not answer. A router that was shut down cannot be switched on from here: somebody has to unplug its power and plug it in again.
-- **Filters:** client, location, device type (Router, Access point, Switch) and device, on every page about routers. Devices with the same name are one entry, for example `L009UiGS-2HaxD (2)`, and it shows all of them. The type is set in **Device settings**.
+- **Filters:** client, device type (Router, Access point, Switch) and device, on every page about routers. Devices with the same name are one entry, for example `L009UiGS-2HaxD (2)`, and it shows all of them. The type is set in **Device settings**.
+- **Location and clients:** the tables that show several routers have the columns **Client**, **Location** and **Device**, and a blue border divides the routers of one client from the next. The search of a table also finds a location. Where routers are ticked or chosen, they are written as name - location - client.
+- **Needs update:** this button on **Updates and backups** shows only the routers with a RouterOS or firmware update. Click it again to see all. Routers that it hides are not checked or updated, also when they are ticked.
 - **The chosen router** stands next to the name of every section, with its client and location.
 - **Menu:** **Fold the menu** at its bottom leaves only the icons, and **Unfold the menu** opens it again. It slides, unless the computer is set to show less motion. The browser remembers the choice.
 - **Routers behind WireGuard:** if the connection label contains "WireGuard", the confirmation of every change says that the router is reached through the tunnel, and what this change could do to it. A change of a WireGuard interface warns on every router. It is only a warning: the page cannot know which change really ends the tunnel. The blue mark **WG** on a card and in the list of the Overview shows these routers. It follows the same label, so after moving a router to WireGuard change the address and the **Connection label** in **Device settings**.
@@ -250,6 +254,7 @@ Backups hold passwords and keys. The program never deletes them by itself, so lo
 - **Users of the routers:** the section **Users** shows and changes the users and groups of the routers (System > Users), and who is logged in. This is not **Webpage users**, which are the logins of this page.
   - Passwords are never shown and never written to the log. A user can be added, changed, disabled and removed. Who is logged in already stays logged in: end the login under **Active Users**.
   - The user that this page logs in with cannot be disabled, removed or given another name, password, group or address, and its group keeps its name and rights. Otherwise this page would lock itself out. Change them in WinBox, then in **Device settings**.
+  - **Push admin user** makes one new user of the group full on all ticked routers. Every router gets its own password, made in your browser: 12 to 30 characters of a-z, A-Z, 0-9 and `$%#!?_-`, with at least one of each kind. The list with the passwords is shown once, after the push: copy it before you leave the page, because the passwords are not saved anywhere. A router that already has a user with this name is skipped.
   - RouterOS cannot disable a group, and it keeps its own groups full, write and read.
 - **Basic settings:** tick the routers first. The tables then show what these routers have now. The square buttons say what they do when you point at them: the tick is **Enable**, the cross **Disable**, the arrow up **Push**, and the round arrow **Reset drift**. **Enable** and **Disable** (IP services, Cloud, RoMON, TCP SynCookies, LEDs) run at once and without a question; the table at the bottom shows the result for each router. **Push** and **Push all** (NTP client, Logging, SI address list) ask first, and so does Identity.
   - **Identity** has one line for each ticked router, with its name now and a box for a new one (System > Identity). The name of the router in this page's own list is separate: change that in **Device settings**.

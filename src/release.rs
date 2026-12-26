@@ -232,7 +232,7 @@ fn changes() -> Value {
             *last += &format!(" {text}");
         }
     }
-    out.into_iter().take(3).map(|(version, lines)| json!({"version": version, "lines": lines})).collect()
+    out.into_iter().take(10).map(|(version, lines)| json!({"version": version, "lines": lines})).collect()
 }
 
 // ---- the helper, as root ----

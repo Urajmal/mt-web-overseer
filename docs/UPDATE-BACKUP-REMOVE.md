@@ -16,7 +16,7 @@ For servers where mt-web was installed with the package (INSTALL-UBUNTU.md). Wor
 dpkg-query -W mt-web
 ```
 
-**You should see** `mt-web	0.13.0-1` (name, then version).
+**You should see** `mt-web	0.14.0-1` (name, then version).
 
 ## Update
 
@@ -39,7 +39,7 @@ Your settings, data, login and certificate stay. The service is stopped, replace
    sudo apt install ./mt-web_NEW-VERSION_amd64.deb
    ```
 
-**You should see** `Unpacking mt-web (NEW-VERSION) over (0.13.0-1) ...`, and then the same summary as during the installation, with the address and fingerprint and **without** "No login yet".
+**You should see** `Unpacking mt-web (NEW-VERSION) over (0.14.0-1) ...`, and then the same summary as during the installation, with the address and fingerprint and **without** "No login yet".
 
 ### If it says "Routers are being updated right now"
 
@@ -58,8 +58,8 @@ The new version is installed but does not run. Your settings and data were not c
 ```
 mt-web: THE SERVICE DOES NOT START. The lines above show why.
 Your settings and data were not changed. /usr/share/doc/mt-web/TROUBLESHOOTING.md helps with the usual causes.
-To go back to the version you had before (0.13.0-1), install its package file again:
-  sudo apt install --allow-downgrades ./mt-web_0.13.0-1_amd64.deb
+To go back to the version you had before (0.14.0-1), install its package file again:
+  sudo apt install --allow-downgrades ./mt-web_0.14.0-1_amd64.deb
 ```
 
 Read TROUBLESHOOTING.md, "The service does not start", or go back (next section).

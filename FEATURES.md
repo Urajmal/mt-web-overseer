@@ -32,7 +32,7 @@ Every feature of mt-overseer 0.4.0, and of its finished local branches, with its
 | Country list | done differently | A text field with suggestions, so every country can be typed as RouterOS spells it |
 | Virtual interfaces take band and state from their master | done | WiFi |
 | Passphrase window: current one, where it is set, who shares it, new one | done | Button Passphrase. Showing it is logged, the passphrase never |
-| Read selected devices only | done differently | The device, client and location lists at the top choose what is read |
+| Read selected devices only | done differently | The device, client and device type lists at the top choose what is read |
 | LTE: band, uptime, RSSI, RSRQ, RI | done | LTE, with RSRP, SINR, operator and technology in addition |
 
 ## Basic settings
@@ -45,7 +45,7 @@ Every feature of mt-overseer 0.4.0, and of its finished local branches, with its
 | TCP SynCookies on and off | done (0.10.0) | Basic settings |
 | Logging | done | Basic settings |
 | SI address-list script with weekly job, editable | done (editable since 0.10.0) | Basic settings |
-| User with group full, own login skipped | moved (0.13.0) | The card User is gone. Users are added in the section **Users** |
+| User with group full, own login skipped | moved (0.13.0) | The card User is gone. Users are added in the section **Users**, on several routers at once with **Push admin user** (0.14.0) |
 | Identity of a router | done (0.13.0) | Basic settings, one line for each ticked router |
 | All LEDs off and on | done (0.13.0) | Basic settings |
 | One table for each setting, with its state now and the same columns everywhere | done (0.13.0) | Basic settings. The SI address list stays a card |
@@ -104,6 +104,9 @@ Every feature of mt-overseer 0.4.0, and of its finished local branches, with its
 | Delete files on a router, remove saved backups from the server | done (0.9.0) | **Files**, and **Updates and backups** |
 | Upload a file to a router | done (0.13.0) | **Files**, tab **Upload**. Compared afterwards, never replaces a file |
 | Users, groups and logins of the routers | done (0.13.0) | **Users**. RouterOS cannot disable groups; logins can only be ended |
+| New user of the group full on several routers, with a generated password for each | done (0.14.0) | **Users**, tab **Push admin user**. Existing users are skipped |
+| Show only routers that need an update | done (0.14.0) | **Updates and backups**, the button **Needs update** |
+| Column Location, and a border between clients | done (0.14.0) | All tables about several routers |
 | Firewall address lists | done (0.9.0) | **Firewall**, tab **Address lists** |
 | NAT rules: add, edit, move, disable, remove | done (0.11.0, only shown in 0.10.0) | **Firewall**, tab **NAT** |
 | Routes: add, edit, disable, remove | done (0.11.0, only shown in 0.10.0) | **DHCP, DNS & Routes**, tab **Routes** |

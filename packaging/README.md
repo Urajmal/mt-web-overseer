@@ -41,10 +41,10 @@ Nothing in WSL is installed or changed. `.linux/` holds unpacked Ubuntu 24.04 pa
 
 ```
 wsl -d Ubuntu -e bash .linux/ns.sh bash packaging/build-deb.sh
-wsl -d Ubuntu -e bash packaging/test-deb.sh dist/mt-web_0.13.0-1_amd64.deb ../mt-web-release-key/release-key.pem
-wsl -d Ubuntu -e bash packaging/check-ubuntu.sh 22.04 dist/mt-web_0.13.0-1_amd64.deb
-wsl -d Ubuntu -e bash packaging/check-ubuntu.sh 26.04 dist/mt-web_0.13.0-1_amd64.deb
-wsl -d Ubuntu -e bash packaging/check-ubuntu.sh 26.10 dist/mt-web_0.13.0-1_amd64.deb
+wsl -d Ubuntu -e bash packaging/test-deb.sh dist/mt-web_0.14.0-1_amd64.deb ../mt-web-release-key/release-key.pem
+wsl -d Ubuntu -e bash packaging/check-ubuntu.sh 22.04 dist/mt-web_0.14.0-1_amd64.deb
+wsl -d Ubuntu -e bash packaging/check-ubuntu.sh 26.04 dist/mt-web_0.14.0-1_amd64.deb
+wsl -d Ubuntu -e bash packaging/check-ubuntu.sh 26.10 dist/mt-web_0.14.0-1_amd64.deb
 wsl -d Ubuntu -e bash packaging/check-ubuntu.sh 26.10 --build
 ```
 

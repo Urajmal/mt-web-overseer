@@ -7,6 +7,8 @@
 #        -Exe PATH tests another build, -Only REGEX runs only the matching states.
 param([int]$Port = 8498, [string]$Exe = '', [string]$Only = '')
 $ErrorActionPreference = 'Stop'
+# In a UTF-8 console, Windows PowerShell would put a byte order mark before the username it pipes to set-login.
+try { [Console]::InputEncoding = New-Object Text.UTF8Encoding $false } catch { }
 $root = Split-Path $PSScriptRoot
 if (-not $Exe) { $Exe = Join-Path $root 'target\release\mt-web.exe' }
 $out = Join-Path $root 'target\updates-check'

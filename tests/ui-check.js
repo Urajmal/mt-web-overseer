@@ -166,8 +166,8 @@ find('');
 pick('client', 'Example Hotel'); await until('one client', () => seen() === 'Reception,Pool house');
 await sleep(500);
 check(document.querySelector('#nav a.pinned .count').textContent === '4', 'the updates of all routers are counted, also behind a filter: ' + document.querySelector('#nav a.pinned .count').textContent);
-pick('client', 'All clients'); pick('place', 'Town'); await until('one place', () => seen() === 'Office,Workshop');
-pick('place', 'All locations'); await until('all', () => all('.device').length === 5);
+check(!document.getElementById('place') && !document.querySelector('header').textContent.includes('All locations'), 'no filter for the location');
+pick('client', 'All clients'); await until('all', () => all('.device').length === 5);
 
 //# 01c-test-selected
 all('.pick-one')[0].click(); all('.pick-one')[4].click();
@@ -318,6 +318,16 @@ await click('Large');
 //# 02-interfaces
 await go('#/interfaces', 'vlan30');
 await until('rates', () => /bps/.test(document.querySelector('tbody').textContent));
+check(all('thead th').slice(0, 3).map((x) => x.textContent).join() === 'Client,Location,Device', 'client, location and device');
+// Every client but the first begins with a border, also while a search hides lines.
+const starts = () => { const seen = all('tbody tr:not([hidden])').filter((r) => r.cells.length > 1); return seen.every((r, i) => (i > 0 && r.cells[0].textContent !== seen[i - 1].cells[0].textContent) === r.classList.contains('client-start')) && new Set(seen.map((r) => r.cells[0].textContent)).size; };
+check(starts() === 3 && all('tr.client-start').length === 2 && getComputedStyle(document.querySelector('tr.client-start').cells[0]).borderTopWidth === '3px', 'a border between the clients: ' + all('tr.client-start').length);
+const look = document.querySelector('#view input[type=search]');
+look.value = 'ether2'; look.dispatchEvent(new Event('input'));
+check(starts() > 0, 'also in a search');
+look.value = 'town'; look.dispatchEvent(new Event('input'));
+check(all('tbody tr:not([hidden])').every((r) => r.cells[1].textContent === 'Town'), 'the search finds a location');
+look.value = ''; look.dispatchEvent(new Event('input'));
 const before = document.querySelector('polyline.rx').getAttribute('points');
 await sleep(9000);
 check(before !== document.querySelector('polyline.rx').getAttribute('points'), 'graph moves');
@@ -402,6 +412,7 @@ check(all('[role=tab]').map((t) => t.textContent).join() === 'Pools,Servers,Netw
 check(!document.querySelector('#nav a[data-key=dns], #nav a[data-key=scheduler]'), 'no menu entries of their own any more');
 await go('#/dns', '1.1.1.1');
 check(location.hash === '#/dhcp' && document.querySelector('[role=tab][aria-selected=true]').textContent === 'DNS', 'an old link opens the tab: ' + location.hash);
+check(all('.client-cards').length === 3 && all('.client-cards h2').some((x) => x.textContent === 'Office - Town - Example Bakery'), 'the cards of each client together');
 check(getComputedStyle(document.querySelector('#view .device dt')).fontSize === '13.5px', 'the text size that other pages follow');
 
 //# 11-dns-error
@@ -451,6 +462,7 @@ await until('gone', () => !document.querySelector('tbody').textContent.includes(
 
 //# 11d-resources
 await go('#/resources', 'RB5009UG+S+');
+check(all('.device h2').some((x) => x.textContent === 'Office - Town - Example Bakery'), 'name, location and client');
 await until('all routers', () => all('#view .device').length >= 3);
 const box = all('#view .device')[0];
 check(box.querySelectorAll('.meter').length === 3, 'CPU, memory and disk as bars');
@@ -649,7 +661,7 @@ await row('setup.rsc');
 
 //# 21g-router-users
 await go('#/router-users', 'anna');
-check(all('.tabs button').map((b) => b.textContent).join() === 'Create & Edit Users,Create & Edit Groups,Active Users', 'three tabs');
+check(all('.tabs button').map((b) => b.textContent).join() === 'Create & Edit Users,Create & Edit Groups,Active Users,Push admin user', 'four tabs');
 check(all('tbody tr:not([hidden])').filter((r) => r.cells.length > 1).every((r) => r.cells[0].querySelectorAll('button').length === 3), 'the buttons are in the first column');
 const own = lineOf('Office', 'Login of this page');
 check(btn('Edit', own) && all('button:disabled', own).length === 2, 'the login of this page cannot be disabled or removed');
@@ -691,6 +703,41 @@ await until('question', () => top()?.textContent.includes('Log out anna?'));
 await click('Log out from Office', top);
 await closed();
 await until('gone', () => all('tbody tr').length && !lineOf('Office', 'anna'));
+
+//# 21l-push-admin
+await click('Push admin user');
+await until('form', () => document.getElementById('admin-name'));
+const put = (id, v) => { const x = document.getElementById(id); x.value = v; x.dispatchEvent(new Event('input')); };
+const go2 = () => document.querySelector('.admin-user .actions button');
+check(go2().disabled && document.getElementById('admin-length').min === '12' && document.getElementById('admin-length').max === '30', 'nothing to push yet');
+all('#admin-to input').forEach((x) => { if (x.checked !== /^(Office|Branch|Workshop) - /.test(x.closest('label').textContent)) x.click(); });
+check(all('#admin-to label').some((x) => x.textContent === 'Office - Town - Example Bakery'), 'name, location and client');
+put('admin-name', 'chief');
+for (const n of ['11', '31', '12.5', '']) { put('admin-length', n); check(go2().disabled, `length ${n} is refused`); }
+put('admin-length', '30'); check(!go2().disabled, '30 is allowed');
+put('admin-name', 'a b'); check(go2().disabled, 'a space is refused');
+put('admin-name', 'chief'); put('admin-length', '12');
+go2().click();
+check(top().textContent.includes('Office - Town - Example Bakery') && top().textContent.includes('full'), 'asks first');
+await click('Create user', top);
+await closed();
+await until('created', () => all('#admin-results .badge.good').length === 3);
+const words = all('#admin-results td.mono').map((x) => x.textContent);
+check(new Set(words).size === 3 && words.every((w) => w.length === 12 && /[a-z]/.test(w) && /[A-Z]/.test(w) && /[0-9]/.test(w) && /[$%#!?_-]/.test(w) && /^[a-zA-Z0-9$%#!?_-]+$/.test(w)), 'a good password for each router');
+check(all('#admin-results tr.client-start').length === 1, 'a border between the clients');
+const log = await (await fetch('/api/log', { headers: { 'X-MT-Web': '1' } })).text();
+check(log.includes('chief') && !words.some((w) => log.includes(w)), 'no password in the log');
+
+//# 21m-push-admin-again
+document.querySelector('.admin-user .actions button').click();
+await click('Create user', top);
+await closed();
+await until('skipped', () => all('#admin-results tbody')[0].textContent.split('already exists').length === 4);
+check(all('#admin-results tbody').length === 2 && all('#admin-results td.mono').filter((x) => x.textContent).length === 3, 'the first passwords stay');
+all('#admin-to input:checked').forEach((x) => x.click());
+await click('Create & Edit Users');
+await until('there', () => all('tbody tr').filter((r) => r.textContent.includes('chief') && r.textContent.includes('full')).length === 3);
+check(all('thead th').map((x) => x.textContent).slice(1, 4).join() === 'Client,Location,Device', 'columns after the buttons');
 
 //# 22-offline-device-form
 await go("#/overview", "Office");
@@ -1040,7 +1087,7 @@ check(document.getElementById('user-log-who').value === 'viewer', 'the user is c
 await go('#/about', 'What is new');
 const aboutText = document.getElementById('view').textContent;
 check(document.querySelector('#nav a[aria-current]').getBoundingClientRect().bottom <= innerHeight, 'the open entry is in view');
-for (const x of ['MikroTik Web Overseer', '0.13.0', 'Log of the users', 'Urajmal', 'The demo cannot be updated', 'New section Users', 'MIT License', 'github.com/Urajmal/mt-web-overseer', '/usr/share/doc/mt-web/copyright']) check(aboutText.includes(x), x);
+for (const x of ['MikroTik Web Overseer', '0.14.0', 'Version 0.7.0', 'Log of the users', 'Urajmal', 'The demo cannot be updated', 'New section Users', 'MIT License', 'github.com/Urajmal/mt-web-overseer', '/usr/share/doc/mt-web/copyright']) check(aboutText.includes(x), x);
 
 //# 26g-read-login
 await click('Log out');
@@ -1079,6 +1126,10 @@ await go('#/router-users', 'anna');
 check(!all('td.tools').length && !btn('Add user'), 'no buttons to change users');
 await go('#/files', 'daily.backup');
 check(!all('.tabs').length && !btn('Upload'), 'no upload');
+
+//# 26k3-read-tabs
+await go('#/router-users', 'anna');
+check(!btn('Push admin user'), 'no push for the group read');
 
 //# 26l-owner-again
 await click('Log out');
@@ -1139,7 +1190,7 @@ check(all('dt').some((x) => x.textContent === 'Public IP') && !all('dt').some((x
 await click('List');
 await until('list', () => all('table.router-list tbody tr').length === routerCount());
 const listText = document.getElementById('view').textContent;
-for (const x of ['Public IP', 'Cloud address', '203.0.113.24', 'demob7a1.sn.mynetname.net', 'RB5009UG+S+', 'online', 'offline']) check(listText.includes(x), `list: ${x}`);
+for (const x of ['Public IP', 'Cloud address', '203.0.113.24', 'demob7a1.sn.mynetname.net', 'online', 'offline']) check(listText.includes(x), `list: ${x}`);
 document.querySelector('input[type=search]').value = 'Reception';
 document.querySelector('input[type=search]').dispatchEvent(new Event('input'));
 check(all('table.router-list tbody tr').filter((r) => !r.hidden).length === 1, 'the search works in the list');
@@ -1147,6 +1198,7 @@ document.querySelector('input[type=search]').value = '';
 document.querySelector('input[type=search]').dispatchEvent(new Event('input'));
 check(localStorage.getItem('cards') === 'list', 'the choice is saved in the browser');
 // The columns have the same widths in the tables of all clients.
+check(!all('table.router-list th').some((x) => ['Model', 'Last backup'].includes(x.textContent)) && all('table.router-list')[0].tHead.rows[0].cells.length === 10, 'without model and last backup');
 const edges = all('table.router-list').map((tb) => [...tb.querySelectorAll('thead th')].map((th) => Math.round(th.getBoundingClientRect().left)).join());
 check(all('.scroll').every((x) => x.scrollWidth <= x.clientWidth), 'the list fits a window of 1440 pixels');
 const cut = all('table.router-list td:not(.tools)').filter((td) => td.scrollWidth > td.clientWidth).map((td) => td.textContent);
@@ -1185,7 +1237,10 @@ check(window.exportedText.includes('mt-web-overseer-routers') && !window.exporte
 //# 26r-import-check
 const dt = new DataTransfer();
 dt.items.add(new File([window.exportedText], 'routers.mtwo'));
-document.getElementById('import-file').files = dt.files;
+const chooser = document.getElementById('import-file');
+check(btn('Choose file') && !chooser.checkVisibility(), 'a button instead of the plain field');
+chooser.files = dt.files; chooser.dispatchEvent(new Event('change'));
+check(document.getElementById('import-said').textContent.startsWith('routers.mtwo, '), 'the chosen file: ' + document.getElementById('import-said').textContent);
 document.getElementById('import-key').value = 'ABCDE-FGHJK-MNPQR-STUVW-XYZ23';
 await click('Check the file');
 await until('wrong key', () => document.getElementById('view').textContent.includes('Wrong export key'));
@@ -1253,6 +1308,11 @@ check(document.documentElement.scrollWidth <= innerWidth, 'page is wider than th
 
 //# 29d2-phone-router-users
 await go('#/router-users', 'anna');
+check(document.documentElement.scrollWidth <= innerWidth, 'page is wider than the phone');
+
+//# 29d2b-phone-push-admin
+await click('Push admin user');
+await until('form', () => document.getElementById('admin-name'));
 check(document.documentElement.scrollWidth <= innerWidth, 'page is wider than the phone');
 
 //# 29d3-phone-basic

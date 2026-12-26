@@ -3,6 +3,17 @@
 All published and unpublished versions of MikroTik Web Overseer (`mt-web`), newest first.
 Made from `packaging/debian/changelog` by `packaging/changelog-md.sh`. Do not edit by hand.
 
+## 0.14.0 (2026-12-26)
+
+- Updates and backups: the button Needs update shows only the routers with a RouterOS or firmware update. A second click shows all again.
+- Users: new tab Push admin user. It creates one user of the group full on all ticked routers, with a generated password of 12 to 30 characters for each router. A user that exists already is not changed.
+- New column Location in all tables about several routers, and a border between the routers of two clients.
+- The filter for the location at the top right is gone.
+- Basic settings and Resources: the routers are written as name, location and client, for example "Office - Town - Example Bakery".
+- Overview: the list no longer has the columns Model and Last backup.
+- Export and import: a button Choose file, like the one of Files, Upload.
+- About and updates: What is new shows the last 10 versions.
+
 ## 0.13.0 (2026-12-25)
 
 - New section Users, about the users of the routers themselves, with the tabs Create & Edit Users, Create & Edit Groups and Active Users. The buttons are at the left of each line. The user that this page logs in with, and its group, are protected.

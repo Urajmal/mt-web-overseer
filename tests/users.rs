@@ -225,7 +225,7 @@ fn the_group_read_changes_nothing() {
         ("POST", "rows/pool/add"), ("POST", "rows/pool/edit"), ("POST", "rows/pool/remove"), ("POST", "rows/filter/move"), ("POST", "rows/script/run"), ("POST", "devices"),
         ("POST", "devices/test"), ("PUT", "devices/a"), ("DELETE", "devices/a"), ("POST", "devices/a/secure"), ("POST", "devices/a/router-cert"), ("PUT", "clients/c1"),
         ("DELETE", "clients/c1"), ("POST", "backup"), ("GET", "backups/b1"), ("DELETE", "backups/b1"), ("POST", "devices/a/power"), ("POST", "rows/file/remove"), ("GET", "download?device=a&id=*1"), ("GET", "passphrase?device=a&id=*1"), ("POST", "passphrase"),
-        ("PUT", "hub"), ("POST", "plan"), ("POST", "queue"), ("POST", "queue/stop"), ("POST", "queue/dismiss"), ("POST", "basic"), ("PUT", "settings"), ("GET", "site"),
+        ("PUT", "hub"), ("POST", "plan"), ("POST", "queue"), ("POST", "queue/stop"), ("POST", "queue/dismiss"), ("POST", "basic"), ("POST", "admin-user"), ("PUT", "settings"), ("GET", "site"),
         ("POST", "site"), ("POST", "site/order"), ("GET", "users"), ("POST", "users/add"), ("POST", "users/change"), ("POST", "users/remove"), ("POST", "about/check"),
         ("POST", "about/update"), ("GET", "unknown"),
     ] {
@@ -367,6 +367,7 @@ fn about_names_the_author_the_license_and_the_source() {
         assert_eq!(v["source"], "https://github.com/Urajmal/mt-web-overseer");
         assert_eq!(v["manual"], format!("https://github.com/Urajmal/mt-web-overseer/releases/tag/v{}", env!("CARGO_PKG_VERSION")));
         assert_eq!(v["changes"][0]["version"], env!("CARGO_PKG_VERSION"), "the newest changelog entry is this version");
+        assert_eq!(v["changes"].as_array().unwrap().len(), 10, "the last ten versions");
     }
 }
 
@@ -429,7 +430,7 @@ fn users_see_only_their_routers() {
         ("POST", "rows/pool/add", json!({"device": "db", "values": {}})), ("PUT", "devices/db", json!({})), ("DELETE", "devices/db", Value::Null),
         ("POST", "devices/db/power", json!({"action": "restart"})), ("POST", "rows/file/remove", json!({"device": "db"})),
         ("POST", "devices/db/secure", Value::Null), ("POST", "backup", json!({"device": "db", "kind": "rsc"})), ("POST", "updates/check", json!({"device": "db"})),
-        ("POST", "plan", json!({"devices": ["da", "db"]})), ("POST", "basic", json!({"device": "db"})), ("GET", "download?device=db&id=*1", Value::Null),
+        ("POST", "plan", json!({"devices": ["da", "db"]})), ("POST", "basic", json!({"device": "db"})), ("POST", "admin-user", json!({"device": "db", "user": "x", "password": "aB3$aaaaaaaa"})), ("GET", "download?device=db&id=*1", Value::Null),
         // Only with the webpage settings:
         ("GET", "users", Value::Null), ("POST", "users/add", json!({})), ("GET", "site", Value::Null), ("POST", "export", json!({})), ("POST", "import", json!({})),
         ("GET", "os", Value::Null), ("POST", "os", json!({"command": "update"})), ("PUT", "hub", json!({"hub": "none"})), ("PUT", "settings", json!({"log_lines": 1000})),

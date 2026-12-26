@@ -206,8 +206,10 @@ Every change shows the old and new values first and is sent only after a second 
 - **IP services**: menu **Basic settings**, tick a router. The table shows each service with its status, a green **On** or a red **Off**. Of the two square buttons, the tick enables and the cross disables, and the coloured one can be clicked. The service that this page uses stays on.
 - **Identity**, **LEDs**, **NTP client**, **Logging**, **Cloud** and **RoMON**: the other tables of **Basic settings**. Each shows what the ticked routers have now. For a new name, type it into the line of the router and click the arrow at its right.
 - **Users** of a router: menu **Users**. The tab **Create & Edit Users** has the users, **Create & Edit Groups** their rights, and **Active Users** who is logged in now. The buttons are at the left of each line. The user that this page logs in with cannot be disabled or removed. For logins of this webpage, see step 4: that is **Webpage users**.
+- **Push admin user**, the same new user on several routers: menu **Users**, tab **Push admin user**. Tick the routers, enter the **Username** and the **Password length**, and click the blue button. The user gets the group full, and a different password on every router. Click **Copy list** right away and keep the list in your password manager: the passwords are shown only once. A router that already has this user is skipped.
 - **Upload** a file: menu **Files**, tab **Upload**. Choose the router, click **Choose file**, then the blue button. A file that is already on the router is never replaced.
 - **Online** and **Offline**: menu **Overview**, beside the search. They show only the routers that answer, or only those that do not. Both follow the filters at the top right. Click the same button again to see all routers.
+- **Needs update**: menu **Updates and backups**. It shows only the routers with a new RouterOS or firmware. Click it again to see all routers.
 
 When a router has moved to WireGuard, open its **Device settings**, enter its tunnel address and put `WireGuard` into **Connection label**. Until you do, the page keeps using the old address, and the card has no mark **WG**.
 

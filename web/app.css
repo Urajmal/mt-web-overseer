@@ -308,13 +308,13 @@ pre.output { margin: 10px 0 0; padding: 12px 14px; background: #111317; color: #
 .card-actions { flex-wrap: nowrap; gap: 3px; }
 .btn.quiet-danger, .btn.quiet-danger svg { color: var(--bad); }
 /* List: the same column widths for every client. */
-.router-list { table-layout: fixed; width: 100%; min-width: 1120px; }
+.router-list { table-layout: fixed; width: 100%; min-width: 960px; }
 .router-list th, .router-list td { overflow: hidden; text-overflow: ellipsis; }
 .router-list td.cloud { white-space: normal; overflow-wrap: anywhere; }
-.router-list col.c-pick { width: 36px; } .router-list col.c-name { width: 10%; } .router-list col.c-place { width: 7%; }
-.router-list col.c-state { width: 84px; } .router-list col.c-os { width: 7.5%; } .router-list col.c-model { width: 9.5%; }
+.router-list col.c-pick { width: 36px; } .router-list col.c-name { width: 13%; } .router-list col.c-place { width: 11%; }
+.router-list col.c-state { width: 84px; } .router-list col.c-os { width: 9%; }
 .router-list col.c-ip { width: 122px; } .router-list col.c-cloud { width: auto; } .router-list col.c-cpu { width: 48px; }
-.router-list col.c-up { width: 84px; } .router-list col.c-backup { width: 8%; } .router-list col.c-tools { width: 192px; }
+.router-list col.c-up { width: 84px; } .router-list col.c-tools { width: 192px; }
 nav a .count.broken { background: var(--bad); color: #fff; border-radius: 50%; min-width: 20px; padding: 0 4px; }
 nav a .count.broken + .count, nav a .count + .count.broken { margin-left: 4px; }
 
@@ -455,3 +455,15 @@ td.tools.left { position: static; text-align: left; padding-left: 8px; }
 .upload { max-width: 760px; }
 .pick-file { align-items: center; }
 .pick-file span { min-width: 0; overflow-wrap: anywhere; }
+
+/* 0.14.0: a border between the routers of two clients */
+tbody tr.client-start td { border-top: 3px solid var(--accent); }
+.client-cards { display: grid; gap: 8px; }
+.client-cards + .client-cards { border-top: 3px solid var(--accent); padding-top: 10px; }
+/* 0.14.0: Needs update, and Push admin user */
+.answers .answers-update .dot { background: var(--warn); }
+.answers .answers-update[aria-pressed="true"] { background: var(--warn-soft); color: var(--warn-ink); }
+.admin-user { max-width: 760px; }
+#admin-results .mono { user-select: all; }
+/* Tables with very many columns, such as the peers, stay within the window. */
+.many :is(th, td):not(:first-child, .tools) { padding-left: 4px; padding-right: 4px; }

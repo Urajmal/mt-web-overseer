@@ -81,11 +81,12 @@ check(names() === 'Router A,Router B', `all: ${names()}`);
 await pick('client', localStorage.getItem('check-client-a'));
 await until('client A only', () => names() === 'Router A');
 await countFits();
-await pick('place', 'Yard');
+check(!document.getElementById('place'), 'no filter for the location since 0.14.0');
+await pick('type', 'switch');
 await until('nothing in this filter', () => rows().length === 0);
 check(document.querySelector('#routers td.empty')?.textContent.includes('No routers'), 'a "No routers" line');
 await countFits();
-await pick('place', '');
+await pick('type', '');
 await pick('client', '');
 await until('all again', () => names() === 'Router A,Router B');
 await countFits();
@@ -202,6 +203,31 @@ await pick('client', '');
 await until('all again', () => rows().length === 5);
 await countFits();
 return seen.join(' ');
+
+//# ^demo 2b-needs-update
+const listed = () => rows().filter((r) => !r.hidden);
+const only = document.querySelector('.answers-update');
+check(only.querySelector('.n').textContent === '4' && only.getAttribute('aria-pressed') === 'false' && listed().length === 5, 'all are shown first');
+only.click();
+check(listed().length === 4 && listed().every((r) => /available/.test(r.textContent)) && only.getAttribute('aria-pressed') === 'true', `only with an update: ${listed().length}`);
+// What is hidden is not ticked, checked or updated.
+btn('Tick all').click();
+check(btn('Update selected (4)') && rows().filter((r) => r.querySelector('input').checked).length === 4, 'only what is shown is ticked');
+only.click();
+check(listed().length === 5 && btn('Update selected (4)'), 'all again');
+rows().find((r) => !r.querySelector('input').checked).querySelector('input').click();
+check(btn('Update selected (5)'), 'all five ticked');
+only.click();
+check(btn('Update selected (4)') && btn('Check selected (4)'), 'the hidden one does not count');
+await sleep(2500);
+check(listed().length === 4, 'stays after a refresh');
+await pick('client', [...document.getElementById('client').options].at(-1).value);
+check(rows().filter((r) => !r.hidden).length === Number(document.querySelector('.answers-update .n').textContent), 'together with the client');
+await pick('client', '');
+document.querySelector('.answers-update').click();
+btn('Tick all').click();
+check(rows().every((r) => !r.hidden && !r.querySelector('input').checked), 'all shown, none ticked');
+return 'only 4 of 5';
 
 //# ^demo 3-tick-all
 btn('Tick all').click();

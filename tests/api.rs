@@ -2686,6 +2686,35 @@ fn uploads_are_closed_to_strangers() {
 // ---- users of the router ----
 
 #[test]
+fn an_admin_user_is_pushed_once() {
+    for (name, s) in every_kind() {
+        let web = Web::start(&format!("admin-user-{name}"), &[("a", &s)]);
+        let push = |user: &str, password: &str| web.api("POST", "admin-user", json!({"device": "a", "user": user, "password": password}));
+        let stored = |n: &str| s.menus.lock().unwrap()["user"].as_array().unwrap().iter().filter(|u| u["name"] == n).cloned().collect::<Vec<_>>();
+        let good = "aB3$aaaaaaa-";
+        let (status, v) = push("chief", good);
+        assert_eq!((status, &v), (200, &json!({"skipped": false})), "{name}");
+        assert_eq!((stored("chief").len(), &stored("chief")[0]["group"], &stored("chief")[0]["password"]), (1, &json!("full"), &json!(good)));
+        // Who is there already is not changed, also not the login of this page.
+        for user in ["chief", "anna", sim::USER] {
+            let before = stored(user);
+            assert_eq!(push(user, "Other-Pass-123").1, json!({"skipped": true}), "{name} {user}");
+            assert_eq!(stored(user), before, "{name} {user}");
+        }
+        let long = format!("aB3$%#!?_-{}", "x".repeat(20));
+        assert_eq!(push("longest", &long).0, 200, "30 characters: {name}");
+        let before = s.requests.load(Ordering::SeqCst);
+        for (user, password) in [("x", "aB3$aaaaaaa"), ("x", &format!("{long}x")), ("x", "ab3$aaaaaaaaa"), ("x", "AB3$AAAAAAAAA"), ("x", "aBc$aaaaaaaaa"), ("x", "aB3aaaaaaaaaa"),
+            ("x", "aB3$aaaa aaaa"), ("x", "aB3$aaaa&aaaa"), ("x", ""), ("", good), ("-x", good), ("a b", good), ("a;b", good), (&"x".repeat(65), good)] {
+            assert_eq!(push(user, password).0, 400, "{name}: {user} {password}");
+        }
+        assert_eq!(s.requests.load(Ordering::SeqCst), before, "no router was asked");
+        let log = std::fs::read_to_string(web.dir.join("log.jsonl")).unwrap();
+        assert!(log.contains("chief") && !log.contains(good) && !log.contains(&long) && !log.contains("Other-Pass"), "{name}");
+    }
+}
+
+#[test]
 fn router_users_groups_and_logins() {
     for (name, s) in every_kind() {
         let web = Web::start(&format!("router-users-{name}"), &[("a", &s)]);

@@ -531,6 +531,7 @@ impl App {
                 })?)
             }
             ("POST", ["rows", table, op]) => ok(self.change(self.table(table)?, op, &body)?),
+            ("POST", ["admin-user"]) => ok(self.add_admin(&body)?),
             ("GET", ["basic"]) => {
                 let store = self.store();
                 ok(json!({"form": store.data.basic, "script": basic::SCRIPT}))
@@ -962,6 +963,24 @@ impl App {
     fn table(&self, key: &str) -> Res<&Value> {
         let found = list(&self.schema).flat_map(|s| list(&s["tables"])).find(|t| t["key"] == key);
         found.map_or_else(|| fail(404, "input", "Unknown table"), Ok)
+    }
+
+    /// Push admin user: a new user of the group full on one router. A user that exists already is never changed.
+    fn add_admin(&self, b: &Value) -> Res<Value> {
+        let (user, password) = (text(b, "user").trim(), text(b, "password"));
+        let good = |c: u8| c.is_ascii_alphanumeric() || b"._@*-".contains(&c);
+        if user.len() > 64 || !user.starts_with(|c: char| c.is_ascii_alphanumeric()) || !user.bytes().all(good) {
+            return fail(400, "input", "The username starts with a letter or digit, and may have letters, digits and . _ @ * -");
+        }
+        strong_password(password)?;
+        let (device, client) = self.device(text(b, "device"))?;
+        self.idle(&device.id)?;
+        let users = router(client.get("user"))?;
+        if list(&users).any(|u| u["name"] == user) {
+            return Ok(json!({"skipped": true}));
+        }
+        self.change(self.table("router-user")?, "add", &json!({"device": device.id, "values": {"name": user, "group": "full", "password": password}}))?;
+        Ok(json!({"skipped": false}))
     }
 
     fn change(&self, t: &Value, op: &str, b: &Value) -> Res<Value> {
@@ -1546,6 +1565,16 @@ fn move_row(c: &Client, t: &Value, id: &str, b: &Value) -> Res<Value> {
         return fail(502, "router", "The router accepted the command, but the order is not as expected. Reload and check it");
     }
     Ok(Value::Null)
+}
+
+/// The password of a pushed admin user, as the generator of the page makes it: 12 to 30 characters, with at least one of each kind.
+fn strong_password(p: &str) -> Res<()> {
+    const SIGNS: &[u8] = b"$%#!?_-";
+    let kinds: [fn(&u8) -> bool; 4] = [u8::is_ascii_lowercase, u8::is_ascii_uppercase, u8::is_ascii_digit, |c| SIGNS.contains(c)];
+    if !(12..=30).contains(&p.len()) || !p.bytes().all(|c| kinds.iter().any(|k| k(&c))) || !kinds.iter().all(|k| p.bytes().any(|c| k(&c))) {
+        return fail(400, "input", "The password needs 12 to 30 characters of a-z, A-Z, 0-9 and $%#!?_-, with at least one of each kind");
+    }
+    Ok(())
 }
 
 /// The login of this page on the router must keep working: without it, nobody could undo the change from here.
