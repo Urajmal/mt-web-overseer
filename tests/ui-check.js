@@ -319,12 +319,17 @@ await click('Large');
 await go('#/interfaces', 'vlan30');
 await until('rates', () => /bps/.test(document.querySelector('tbody').textContent));
 check(all('thead th').slice(0, 3).map((x) => x.textContent).join() === 'Client,Location,Device', 'client, location and device');
-// Every client but the first begins with a border, also while a search hides lines.
-const starts = () => { const seen = all('tbody tr:not([hidden])').filter((r) => r.cells.length > 1); return seen.every((r, i) => (i > 0 && r.cells[0].textContent !== seen[i - 1].cells[0].textContent) === r.classList.contains('client-start')) && new Set(seen.map((r) => r.cells[0].textContent)).size; };
-check(starts() === 3 && all('tr.client-start').length === 2 && getComputedStyle(document.querySelector('tr.client-start').cells[0]).borderTopWidth === '3px', 'a border between the clients: ' + all('tr.client-start').length);
+// Every client has a table of its own with the whole head, also while a search hides lines.
+const shown = () => all('#view table').filter((x) => x.checkVisibility());
+const owners = () => shown().map((x) => [...new Set([...x.tBodies[0].rows].filter((r) => !r.hidden).map((r) => r.cells[0].textContent))].join('+'));
+const heads = () => new Set(shown().map((x) => [...x.tHead.rows[0].cells].map((c) => c.textContent).join())).size;
+check(owners().join() === [...new Set(owners())].join() && owners().length === 3 && !owners().some((x) => x.includes('+')) && heads() === 1, 'a table for each client: ' + owners());
+check(shown()[0].tHead.textContent.includes('Last 2 minutes') && !all('.client-start').length, 'with the whole head, and no border line');
 const look = document.querySelector('#view input[type=search]');
 look.value = 'ether2'; look.dispatchEvent(new Event('input'));
-check(starts() > 0, 'also in a search');
+check(owners().length > 0 && owners().every((x) => x && !x.includes('+')), 'also in a search');
+look.value = 'no such text'; look.dispatchEvent(new Event('input'));
+check(shown().length === 1 && shown()[0].textContent.includes('Nothing matches the search'), 'one empty table when nothing matches');
 look.value = 'town'; look.dispatchEvent(new Event('input'));
 check(all('tbody tr:not([hidden])').every((r) => r.cells[1].textContent === 'Town'), 'the search finds a location');
 look.value = ''; look.dispatchEvent(new Event('input'));
@@ -724,7 +729,7 @@ await closed();
 await until('created', () => all('#admin-results .badge.good').length === 3);
 const words = all('#admin-results td.mono').map((x) => x.textContent);
 check(new Set(words).size === 3 && words.every((w) => w.length === 12 && /[a-z]/.test(w) && /[A-Z]/.test(w) && /[0-9]/.test(w) && /[$%#!?_-]/.test(w) && /^[a-zA-Z0-9$%#!?_-]+$/.test(w)), 'a good password for each router');
-check(all('#admin-results tr.client-start').length === 1, 'a border between the clients');
+check(all('#admin-results table').length === 2 && all('#admin-results thead').length === 2, 'a table for each client');
 const log = await (await fetch('/api/log', { headers: { 'X-MT-Web': '1' } })).text();
 check(log.includes('chief') && !words.some((w) => log.includes(w)), 'no password in the log');
 
@@ -732,8 +737,8 @@ check(log.includes('chief') && !words.some((w) => log.includes(w)), 'no password
 document.querySelector('.admin-user .actions button').click();
 await click('Create user', top);
 await closed();
-await until('skipped', () => all('#admin-results tbody')[0].textContent.split('already exists').length === 4);
-check(all('#admin-results tbody').length === 2 && all('#admin-results td.mono').filter((x) => x.textContent).length === 3, 'the first passwords stay');
+await until('skipped', () => all('#admin-results .push')[0].textContent.split('already exists').length === 4);
+check(all('#admin-results .push').length === 2 && all('#admin-results td.mono').filter((x) => x.textContent).length === 3, 'the first passwords stay');
 all('#admin-to input:checked').forEach((x) => x.click());
 await click('Create & Edit Users');
 await until('there', () => all('tbody tr').filter((r) => r.textContent.includes('chief') && r.textContent.includes('full')).length === 3);
@@ -1087,7 +1092,7 @@ check(document.getElementById('user-log-who').value === 'viewer', 'the user is c
 await go('#/about', 'What is new');
 const aboutText = document.getElementById('view').textContent;
 check(document.querySelector('#nav a[aria-current]').getBoundingClientRect().bottom <= innerHeight, 'the open entry is in view');
-for (const x of ['MikroTik Web Overseer', '0.14.0', 'Version 0.7.0', 'Log of the users', 'Urajmal', 'The demo cannot be updated', 'New section Users', 'MIT License', 'github.com/Urajmal/mt-web-overseer', '/usr/share/doc/mt-web/copyright']) check(aboutText.includes(x), x);
+for (const x of ['MikroTik Web Overseer', '0.14.1', 'Version 0.8.0', 'Log of the users', 'Urajmal', 'The demo cannot be updated', 'New section Users', 'MIT License', 'github.com/Urajmal/mt-web-overseer', '/usr/share/doc/mt-web/copyright']) check(aboutText.includes(x), x);
 
 //# 26g-read-login
 await click('Log out');

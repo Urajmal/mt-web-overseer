@@ -5,8 +5,8 @@
 # Everything runs in a view in memory; nothing on this computer is installed or changed.
 # Not checked: systemd (there is none in the base image), so the service is not started here.
 #
-#   bash packaging/check-ubuntu.sh 22.04 dist/mt-web_0.14.0-1_amd64.deb
-#   bash packaging/check-ubuntu.sh 26.10 dist/mt-web_0.14.0-1_amd64.deb
+#   bash packaging/check-ubuntu.sh 22.04 dist/mt-web_0.14.1-1_amd64.deb
+#   bash packaging/check-ubuntu.sh 26.10 dist/mt-web_0.14.1-1_amd64.deb
 #   bash packaging/check-ubuntu.sh 26.10 --build      build the source there with the packages that install.sh installs
 set -euo pipefail
 version=${1:?Give the Ubuntu version, 22.04, 26.04 or 26.10}

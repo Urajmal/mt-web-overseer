@@ -492,6 +492,13 @@ function tools(t, device, row, rows) {
   return out;
 }
 
+/** Splits a list into one list for each client, in the order in which the clients first appear. */
+function perClient(list, client) {
+  const groups = new Map();
+  for (const x of list) groups.set(client(x), [...(groups.get(client(x)) ?? []), x]);
+  return [...groups.values()];
+}
+
 function tableView(t, results) {
   const merged = chosen() === 'all' && state.devices.length > 1;
   const good = results.filter((r) => r.rows);
@@ -516,18 +523,24 @@ function tableView(t, results) {
   });
   const none = h('td', { class: 'empty', colSpan: 30 });
   const noneRow = h('tr', null, none);
+  const table = (rows) => h('div', { class: 'card scroll' }, h('table', { class: cols.length > 10 ? 'many' : '' },
+    h('thead', null, h('tr', null, t.left && state.full && h('th', { 'aria-label': 'Buttons' }), merged && [h('th', null, 'Client'), h('th', null, 'Location'), h('th', null, 'Device')], t.ordered && h('th', { class: 'r' }, '#'),
+      cols.map((c) => h('th', { class: NUMERIC.has(c) ? 'r' : '' }, label(t, c))),
+      t.live && [h('th', { class: 'r' }, h('span', { class: 'key rx' }), 'Receive'), h('th', { class: 'r' }, h('span', { class: 'key tx' }), 'Transmit'), h('th', null, 'Last 2 minutes')],
+      !t.left && h('th', null, h('span', { class: 'muted' }, '')))),
+    h('tbody', null, rows)));
+  // Every client has a table of its own, with its own head. A search hides the tables without a match.
+  const tables = perClient(lines, (l) => l.client).map((own) => ({ own, el: table(own.map((l) => l.tr)) }));
+  const empty = table(noneRow);
   const apply = () => {
     let left = 0;
-    let last;
-    for (const { tr, text, client } of lines) {
-      tr.hidden = !text.includes(state.filter.toLowerCase());
-      if (tr.hidden) continue;
-      // A border above the first line of every client but the first, also while a search hides lines.
-      tr.classList.toggle('client-start', left > 0 && client !== last);
-      last = client;
-      left++;
+    for (const { own, el } of tables) {
+      for (const { tr, text } of own) tr.hidden = !text.includes(state.filter.toLowerCase());
+      const seen = own.filter((l) => !l.tr.hidden).length;
+      el.hidden = !seen;
+      left += seen;
     }
-    noneRow.hidden = left > 0;
+    empty.hidden = noneRow.hidden = left > 0;
     none.textContent = lines.length ? 'Nothing matches the search' : good.length ? t.none ?? 'Nothing here yet' : 'No data';
   };
   const search = h('input', { type: 'search', placeholder: 'Search', 'aria-label': 'Search', value: state.filter, oninput: () => { state.filter = search.value; apply(); } });
@@ -536,12 +549,7 @@ function tableView(t, results) {
   return [
     h('div', { class: 'bar' }, search, h('span', { class: 'muted' }, `${all.length} ${all.length === 1 ? 'entry' : 'entries'}${t.columns.includes('connected') ? `, ${all.filter((x) => x.row.connected === 'true').length} connected` : ''}`), h('div', { class: 'grow' }), add),
     t.note && banner('note', t.note),
-    h('div', { class: 'card scroll' }, h('table', { class: cols.length > 10 ? 'many' : '' },
-      h('thead', null, h('tr', null, t.left && state.full && h('th', { 'aria-label': 'Buttons' }), merged && [h('th', null, 'Client'), h('th', null, 'Location'), h('th', null, 'Device')], t.ordered && h('th', { class: 'r' }, '#'),
-        cols.map((c) => h('th', { class: NUMERIC.has(c) ? 'r' : '' }, label(t, c))),
-        t.live && [h('th', { class: 'r' }, h('span', { class: 'key rx' }), 'Receive'), h('th', { class: 'r' }, h('span', { class: 'key tx' }), 'Transmit'), h('th', null, 'Last 2 minutes')],
-        !t.left && h('th', null, h('span', { class: 'muted' }, '')))),
-      h('tbody', null, lines.map((l) => l.tr), noneRow))),
+    ...tables.map((x) => x.el), empty,
   ];
 }
 
@@ -561,16 +569,14 @@ function resourceView(t, results) {
 function singleView(t, results) {
   if (t.key === 'resource') return resourceView(t, results);
   const good = results.filter((r) => r.rows);
-  const clients = [...new Set(good.map((r) => deviceOf(r.device).client))];
+  const clients = perClient(good, (r) => deviceOf(r.device).client);
   const cards = (list) => h('div', { class: 'cards' }, list.map(({ device, rows: [row] }) =>
     h('section', { class: 'card device' },
       h('div', { class: 'top' }, h('h2', null, fullName(deviceOf(device)))),
       h('dl', null, t.columns.map((c) => [h('dt', null, label(t, c)), h('dd', null, cell(t, row, c) || h('span', { class: 'muted' }, 'none'))])),
       state.full && h('div', { class: 'actions' }, button('Edit', 'edit', () => openForm(t, device, row), 'primary')))));
-  return clients.length < 2 ? cards(good) : clients.map((c) => {
-    const own = good.filter((r) => deviceOf(r.device).client === c);
-    return h('section', { class: 'client-cards' }, h('h2', null, clientName(deviceOf(own[0].device))), cards(own));
-  });
+  return clients.length < 2 ? cards(good) : clients.map((own) =>
+    h('section', { class: 'client-cards' }, h('h2', null, clientName(deviceOf(own[0].device))), cards(own)));
 }
 
 // ---- live traffic ----
@@ -1541,8 +1547,8 @@ function adminView(tabs) {
   const problem = h('p', { class: 'muted', id: 'admin-problem' });
   const count = h('strong');
   const go = button('Create user', 'send', () => ask(), 'primary');
-  // The passwords are only here, on this page. Every push adds its own block of lines at the top.
-  const results = h('table', { id: 'admin-results' }, h('thead', null, h('tr', null, ['Client', 'Location', 'Device', 'User', 'Password', '', 'Result'].map((x) => h('th', null, x)))));
+  // The passwords are only here, on this page. Every push adds its own block at the top, with a table for each client.
+  const results = h('div', { id: 'admin-results' });
   const made = [];
   const copy = async (text, said) => {
     try { await navigator.clipboard.writeText(text); toast(said); } catch { toast('The browser did not allow copying. Select the text instead'); }
@@ -1550,7 +1556,7 @@ function adminView(tabs) {
   const box = h('section', { class: 'card part', hidden: true }, h('div', { class: 'bar' }, h('h2', null, 'Passwords'), h('div', { class: 'grow' }),
     button('Copy list', 'copy', () => copy(made.map((x) => [x.d.name, x.d.location, clientName(x.d), x.d.host, x.user, x.password].join('\t')).join('\n'), 'List copied'))),
   banner('warn', h('strong', null, 'Copy these passwords now. '), 'They are shown only here and are not saved anywhere. They are gone when you leave or reload this page.'),
-  h('div', { class: 'scroll' }, results));
+  results);
 
   const wrong = () => {
     const n = Number(length.value);
@@ -1577,15 +1583,13 @@ function adminView(tabs) {
   }
   async function push(list, user, size) {
     box.hidden = false;
-    let last;
     const jobs = list.map((d) => {
       const password = makePassword(size);
       const secret = h('td', { class: 'mono tight' });
       const tool = h('td', { class: 'tight' });
       const said = h('td', { class: 'wide' }, 'Working…');
-      const tr = h('tr', { class: last !== undefined && last !== d.client ? 'client-start' : '' }, h('td', { class: 'tight muted' }, clientName(d)), h('td', { class: 'tight muted' }, d.location),
+      const tr = h('tr', null, h('td', { class: 'tight muted' }, clientName(d)), h('td', { class: 'tight muted' }, d.location),
         h('td', { class: 'tight' }, badge(d.name, 'accent')), h('td', { class: 'tight' }, user), secret, tool, said);
-      last = d.client;
       const show = () => {
         made.push({ d, user, password });
         secret.textContent = password;
@@ -1593,7 +1597,9 @@ function adminView(tabs) {
       };
       return { d, password, tr, said, show };
     });
-    results.tHead.after(h('tbody', null, jobs.map((j) => j.tr)));
+    results.prepend(h('div', { class: 'push' }, perClient(jobs, (j) => j.d.client).map((own) => h('div', { class: 'card scroll' }, h('table', null,
+      h('thead', null, h('tr', null, ['Client', 'Location', 'Device', 'User', 'Password', '', 'Result'].map((x) => h('th', null, x)))),
+      h('tbody', null, own.map((j) => j.tr)))))));
     box.scrollIntoView({ block: 'nearest' });
     go.disabled = true;
     await Promise.all(jobs.map(async ({ d, password, said, show }) => {

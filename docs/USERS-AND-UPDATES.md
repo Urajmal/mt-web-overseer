@@ -126,4 +126,4 @@ From 0.5.1 on, the page asks `Urajmal/mt-web-overseer`. Version 0.5.0 asked `Ura
 
 - If `Urajmal/mt-web` exists: rename it with `gh repo rename mt-web-overseer -R Urajmal/mt-web`. GitHub then sends git and web visitors of the old name on to the new one. Never create a new repository called `mt-web` afterwards, or that stops.
 - If it does not exist: create `Urajmal/mt-web-overseer`, push the source, then publish with `bash packaging/release.sh --publish`.
-- A server that still runs 0.5.0 may not find the new name by itself. Install the current version by hand once, for example `sudo apt install ./mt-web_0.14.0-1_amd64.deb`. After that, **Check for updates** works.
+- A server that still runs 0.5.0 may not find the new name by itself. Install the current version by hand once, for example `sudo apt install ./mt-web_0.14.1-1_amd64.deb`. After that, **Check for updates** works.

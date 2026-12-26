@@ -1,6 +1,7 @@
 # Opens the demo in headless Edge, runs the steps in ui-check.js and saves a screenshot after each.
 # Usage: powershell -ExecutionPolicy Bypass -File tests\ui-check.ps1     (after: cargo build --release)
-param([int]$Port = 8497)
+#        -Until 02-interfaces   stops after that step, for a quick look (the download is then not compared)
+param([int]$Port = 8497, [string]$Until = "")
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
 $out = Join-Path $root 'target\ui'
@@ -69,6 +70,8 @@ try {
   Send-Cdp 'Page.enable' | Out-Null
   Send-Cdp 'Browser.setDownloadBehavior' @{ behavior = 'allow'; downloadPath = (Join-Path $out 'downloads') } | Out-Null
   Send-Cdp 'Emulation.setDeviceMetricsOverride' @{ width = 1440; height = 900; deviceScaleFactor = 1; mobile = $false } | Out-Null
+  # A run that was stopped may have left a folded menu or another theme behind.
+  Send-Cdp 'Storage.clearDataForOrigin' @{ origin = "https://127.0.0.1:$Port"; storageTypes = 'local_storage' } | Out-Null
   Send-Cdp 'Page.navigate' @{ url = "https://127.0.0.1:$Port/" } | Out-Null
   Start-Sleep -Seconds 1
 
@@ -86,8 +89,10 @@ try {
     else { Write-Output "ok   $name $($r.result.value)" }
     $shot = Send-Cdp 'Page.captureScreenshot' @{ format = 'png' }
     [IO.File]::WriteAllBytes((Join-Path $out "$name.png"), [Convert]::FromBase64String($shot.data))
+    if ($name -eq $Until) { break }
   }
   if ($script:problems) { $failed = $true; Write-Output 'Errors in the browser console:'; $script:problems | Select-Object -Unique }
+  if ($Until) { return }
   # The simulated backup has 70001 bytes: byte i is (i * 7 + i / 256) modulo 256.
   $file = Join-Path $out 'downloads\daily.backup'
   $data = if (Test-Path $file) { [IO.File]::ReadAllBytes($file) } else { @() }

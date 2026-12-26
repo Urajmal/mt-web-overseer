@@ -106,7 +106,8 @@ Every feature of mt-overseer 0.4.0, and of its finished local branches, with its
 | Users, groups and logins of the routers | done (0.13.0) | **Users**. RouterOS cannot disable groups; logins can only be ended |
 | New user of the group full on several routers, with a generated password for each | done (0.14.0) | **Users**, tab **Push admin user**. Existing users are skipped |
 | Show only routers that need an update | done (0.14.0) | **Updates and backups**, the button **Needs update** |
-| Column Location, and a border between clients | done (0.14.0) | All tables about several routers |
+| Column Location | done (0.14.0) | All tables about several routers |
+| A table of its own for each client | done (0.14.1) | All tables about several routers. Replaces the border between clients of 0.14.0 |
 | Firewall address lists | done (0.9.0) | **Firewall**, tab **Address lists** |
 | NAT rules: add, edit, move, disable, remove | done (0.11.0, only shown in 0.10.0) | **Firewall**, tab **NAT** |
 | Routes: add, edit, disable, remove | done (0.11.0, only shown in 0.10.0) | **DHCP, DNS & Routes**, tab **Routes** |

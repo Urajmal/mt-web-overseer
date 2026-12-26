@@ -3,6 +3,12 @@
 All published and unpublished versions of MikroTik Web Overseer (`mt-web`), newest first.
 Made from `packaging/debian/changelog` by `packaging/changelog-md.sh`. Do not edit by hand.
 
+## 0.14.1 (2026-12-26)
+
+- Every client has a table of its own, with its own heading line, on the pages Interfaces, WiFi and LTE, Addresses, Bridge, VLANs, DHCP, DNS & Routes, Firewall, Port forwarding, WireGuard, Netwatch, Scripts & Scheduler, Users and Files, and on their tabs. This replaces the border between the clients.
+- A search shows only the tables of the clients with a match.
+- Users, Push admin user: the new passwords are also in one table for each client.
+
 ## 0.14.0 (2026-12-26)
 
 - Updates and backups: the button Needs update shows only the routers with a RouterOS or firmware update. A second click shows all again.

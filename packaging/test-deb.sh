@@ -3,7 +3,7 @@
 # its own /etc, /usr, /var, /run and network, all in memory. Nothing on the computer is changed.
 # systemd, user accounts and changing file owners are replaced by small stand-ins, so those parts are NOT tested here.
 #
-#   bash packaging/test-deb.sh dist/mt-web_0.14.0-1_amd64.deb [release-key.pem]
+#   bash packaging/test-deb.sh dist/mt-web_0.14.1-1_amd64.deb [release-key.pem]
 # With the private release key, the update from the page is tested too.
 set -euo pipefail
 deb=$(readlink -f "${1:?Give the path of the .deb}")
@@ -201,9 +201,9 @@ echo "ok   update refused during a router update, the running program untouched"
 
 mkdir -p /tmp/broken && dpkg-deb -R "$deb" /tmp/broken
 printf '#!/bin/sh\n[ "$1" = --help ] && exit 0\necho "broken on purpose" >&2; exit 1\n' > /tmp/broken/usr/bin/mt-web
-sed -i 's/^Version: .*/Version: 0.14.0-2/' /tmp/broken/DEBIAN/control
-dpkg-deb --root-owner-group -Zxz -b /tmp/broken /tmp/mt-web_0.14.0-2_amd64.deb > /dev/null
-dpkg -i /tmp/mt-web_0.14.0-2_amd64.deb > $log 2>&1 || bad "a broken update still installs"
+sed -i 's/^Version: .*/Version: 0.14.1-2/' /tmp/broken/DEBIAN/control
+dpkg-deb --root-owner-group -Zxz -b /tmp/broken /tmp/mt-web_0.14.1-2_amd64.deb > /dev/null
+dpkg -i /tmp/mt-web_0.14.1-2_amd64.deb > $log 2>&1 || bad "a broken update still installs"
 grep -q "THE SERVICE DOES NOT START" $log && grep -q "sudo apt install --allow-downgrades ./mt-web_$(dpkg-deb --field "$deb" Version)_amd64.deb" $log || bad "hint for a broken update"
 [ "$(hash)" = "$before" ] || bad "a broken update changed the data"
 cp $log /tmp/broken.log
@@ -222,7 +222,7 @@ if [ -n "$key" ]; then
   ask() { cp "$1" $data/update.deb; cp "$2" $data/update.sig; echo "$3" > $data/update.ready; }
   sign() { openssl pkeyutl -sign -rawin -inkey /tmp/release-key.pem -in "$1" -out "$1.sig"; }
   rm -rf /tmp/next && dpkg-deb -R "$deb" /tmp/next
-  sed -i 's/^Version: .*/Version: 0.14.0-3/' /tmp/next/DEBIAN/control
+  sed -i 's/^Version: .*/Version: 0.14.1-3/' /tmp/next/DEBIAN/control
   dpkg-deb --root-owner-group -Zxz -b /tmp/next /tmp/next.deb > /dev/null
   cp "$deb" /tmp/same.deb
   sign /tmp/next.deb; sign /tmp/same.deb
@@ -242,7 +242,7 @@ if [ -n "$key" ]; then
   ask /tmp/next.deb /tmp/next.deb.sig u4
   mt-web install-update > $log 2>&1 || bad "the update from the page"
   grep -q '"id":"u4","state":"ok"' $result && [ "$(stat -c %a $result)" = 644 ] || bad "result: $(cat $result)"
-  [ "$(status)" = "ii 0.14.0-3" ] || bad "version after the update: $(status)"
+  [ "$(status)" = "ii 0.14.1-3" ] || bad "version after the update: $(status)"
   [ ! -e $data/update.ready ] && [ ! -e $data/update.deb ] && [ ! -e /var/lib/mt-web-update/mt-web.deb ] || bad "files left after the update"
   sleep 1
   answers 192.0.2.10:9000 && [ "$(hash)" = "$before" ] || bad "after the update from the page"

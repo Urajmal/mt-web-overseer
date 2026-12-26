@@ -1,3 +1,16 @@
+mt-web (0.14.1-1) unstable; urgency=medium
+
+  * Every client has a table of its own, with its own heading line, on the
+    pages Interfaces, WiFi and LTE, Addresses, Bridge, VLANs, DHCP, DNS &
+    Routes, Firewall, Port forwarding, WireGuard, Netwatch, Scripts &
+    Scheduler, Users and Files, and on their tabs. This replaces the border
+    between the clients.
+  * A search shows only the tables of the clients with a match.
+  * Users, Push admin user: the new passwords are also in one table for each
+    client.
+
+ -- mt-web local build <root@localhost>  Sat, 26 Dec 2026 18:00:00 +0100
+
 mt-web (0.14.0-1) unstable; urgency=medium
 
   * Updates and backups: the button Needs update shows only the routers with

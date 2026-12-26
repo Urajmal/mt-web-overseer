@@ -456,10 +456,10 @@ td.tools.left { position: static; text-align: left; padding-left: 8px; }
 .pick-file { align-items: center; }
 .pick-file span { min-width: 0; overflow-wrap: anywhere; }
 
-/* 0.14.0: a border between the routers of two clients */
-tbody tr.client-start td { border-top: 3px solid var(--accent); }
-.client-cards { display: grid; gap: 8px; }
-.client-cards + .client-cards { border-top: 3px solid var(--accent); padding-top: 10px; }
+/* 0.14.1: every client has a table of its own */
+.client-cards, #admin-results, .push { display: grid; gap: 8px; }
+.client-cards + .client-cards { margin-top: 8px; }
+:is(#admin-results, .push) > * { min-width: 0; }
 /* 0.14.0: Needs update, and Push admin user */
 .answers .answers-update .dot { background: var(--warn); }
 .answers .answers-update[aria-pressed="true"] { background: var(--warn-soft); color: var(--warn-ink); }
