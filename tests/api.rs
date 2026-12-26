@@ -1324,6 +1324,32 @@ fn wifi_passphrases_stay_secret() {
 }
 
 #[test]
+fn registered_devices_of_both_packages() {
+    for (name, s, new) in wifi_routers() {
+        let web = Web::start(&format!("registered-{name}"), &[("a", &s)]);
+        let keys = ["interface", "ssid", "mac-address", "last-ip", "signal", "band", "authentication", "uptime", "last-activity", "tx-rate", "rx-rate", "tx", "rx"];
+        let seen: Vec<String> = web.rows("wifi-client", "a").iter().map(|r| keys.map(|k| r[k].as_str().unwrap()).join(" | ")).collect();
+        let (count, want) = if new {
+            (3, "wifi1 | Branch | 02:00:5E:10:00:21 |  | -52 dBm | 5 GHz ax | wpa3-psk | 3h12m5s | 10ms | 1200900000 | 960700000 | 98234112 | 7340032")
+        } else {
+            (1, "wlan1 | Workshop | 02:00:5E:20:00:31 | 192.168.20.31 | -61 dBm | 2.4 GHz b/g/n | wpa2-psk | 1h2m3s | 20ms | 144.4Mbps-20MHz/2S/SGI | 130Mbps-20MHz/2S | 2097152 | 1048576")
+        };
+        assert_eq!((seen.len(), seen[0].as_str()), (count, want), "{name}");
+        assert_eq!(web.change("wifi-client", "remove", "a", &json!({".id": "wifi*1"}), json!({})).0, 400, "only shown");
+
+        // Nobody connected is an empty table. A router without WiFi has none.
+        let package = if new { "interface/wifi" } else { "interface/wireless" };
+        s.menus.lock().unwrap().insert(format!("{package}/registration-table"), json!([]));
+        let ask = || web.api("GET", "rows/wifi-client?device=a", Value::Null).1["results"][0].clone();
+        assert_eq!((&ask()["missing"], &ask()["rows"]), (&json!(false), &json!([])), "{name}");
+        s.menus.lock().unwrap().retain(|k, _| !k.starts_with(package));
+        assert_eq!((&ask()["missing"], &ask()["rows"]), (&json!(true), &json!([])), "{name}");
+        s.forbidden.lock().unwrap().push(package.into());
+        assert!(ask()["error"].as_str().unwrap().contains("not enough permissions"), "{name}: {}", ask());
+    }
+}
+
+#[test]
 fn routers_without_wifi_and_lte_values() {
     let (a, b) = (Sim::start(false, false), Sim::open(true, true, Proto::Api));
     let web = Web::start("lte", &[("a", &a), ("b", &b)]);

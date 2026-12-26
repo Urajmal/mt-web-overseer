@@ -32,6 +32,7 @@ Every feature of mt-overseer 0.4.0, and of its finished local branches, with its
 | Country list | done differently | A text field with suggestions, so every country can be typed as RouterOS spells it |
 | Virtual interfaces take band and state from their master | done | WiFi |
 | Passphrase window: current one, where it is set, who shares it, new one | done | Button Passphrase. Showing it is logged, the passphrase never |
+| Devices connected over WiFi, a table for each router | done (0.15.0) | WiFi and LTE, tab **Registered devices**. Only shown, refreshed every 20 seconds |
 | Read selected devices only | done differently | The device, client and device type lists at the top choose what is read |
 | LTE: band, uptime, RSSI, RSRQ, RI | done | LTE, with RSRP, SINR, operator and technology in addition |
 

@@ -368,7 +368,26 @@ check(top().textContent.includes('wifi2, wifi1 are cut off') && !top().textConte
 await click('Change on Branch', top);
 await closed();
 
-//# 02f-lte
+//# 02f-registered
+await click('Registered devices');
+await row('02:00:5E:10:00:21');
+await row('02:00:5E:20:00:31');
+await until('all routers asked', () => !document.getElementById('view').textContent.includes('Waiting for'));
+await until('the last message is gone', () => !document.querySelector('.toast'));
+{
+  const own = all('.device-table');
+  check(own.length >= 2 && own.every((x) => x.querySelector('h2') && all('table', x).length === 1), 'every router has a table of its own');
+  const branch = own.find((x) => x.querySelector('h2').textContent.startsWith('Branch'));
+  check(branch.textContent.includes('1.2 Gbps') && branch.textContent.includes('-52 dBm') && !branch.textContent.includes('02:00:5E:20'), 'only its own devices');
+  check(!branch.textContent.includes('Last IP address'), 'no empty column');
+  check(!own.some((x) => x.querySelector('h2').textContent.startsWith('Office')), 'a router without WiFi has no table');
+  const search = document.querySelector('#view input[type=search]');
+  const find = (v) => { search.value = v; search.dispatchEvent(new Event('input', { bubbles: true })); return own.filter((x) => x.checkVisibility()).length; };
+  check(find('5E:10:00:22') === 1 && find('nobody has this') === 0 && document.getElementById('view').textContent.includes('Nothing matches'), 'search');
+  check(find('') === own.length, 'all again');
+}
+
+//# 02g-lte
 await click('LTE');
 await row('Example Mobile');
 check(document.body.textContent.includes('-67 dBm'), 'signal');
@@ -1092,7 +1111,7 @@ check(document.getElementById('user-log-who').value === 'viewer', 'the user is c
 await go('#/about', 'What is new');
 const aboutText = document.getElementById('view').textContent;
 check(document.querySelector('#nav a[aria-current]').getBoundingClientRect().bottom <= innerHeight, 'the open entry is in view');
-for (const x of ['MikroTik Web Overseer', '0.14.1', 'Version 0.8.0', 'Log of the users', 'Urajmal', 'The demo cannot be updated', 'New section Users', 'MIT License', 'github.com/Urajmal/mt-web-overseer', '/usr/share/doc/mt-web/copyright']) check(aboutText.includes(x), x);
+for (const x of ['MikroTik Web Overseer', '0.15.0', 'Version 0.9.0', 'Log of the users', 'Urajmal', 'The demo cannot be updated', 'New section Users', 'MIT License', 'github.com/Urajmal/mt-web-overseer', '/usr/share/doc/mt-web/copyright']) check(aboutText.includes(x), x);
 
 //# 26g-read-login
 await click('Log out');

@@ -5,7 +5,7 @@
   | |  | | | |     \ V  V /  __/ |_) |
   |_|  |_| |_|      \_/\_/ \___|_.__/   O V E R S E E R
 
-     One webpage for all your MikroTik routers  -  v0.14.1
+     One webpage for all your MikroTik routers  -  v0.15.0
 ===========================================================================
  Author ......: Urajmal (github.com/Urajmal)
  Platform ....: Ubuntu Server 22.04 / 24.04 / 26.04 / 26.10, amd64 (.deb)
@@ -21,17 +21,18 @@
  A small web server on your own Ubuntu server. Open it from any browser
  on your LAN or VPN, log in, and see every router of every client:
  cards with RouterOS version, Cloud address and Public IP; tables
- to read and change settings: WiFi and LTE, DHCP, DNS, firewall,
+ to read and change settings: WiFi and LTE with the registered
+ devices of each router, DHCP, DNS, firewall,
  routes, NAT, WireGuard, scripts, files with upload, router users;
  basic settings of many routers at once; a log of who changed what;
  RouterOS and firmware updates with a backup first; one router at a
  time or a queue. HTTPS with its own certificate or Let's Encrypt.
 
 [ INSTALL ]  (INSTALL-UBUNTU.md, about ten minutes)
- scp mt-web_0.14.1-1_amd64.deb SHA256SUMS YOU@SERVER:~/
+ scp mt-web_0.15.0-1_amd64.deb SHA256SUMS YOU@SERVER:~/
  ssh YOU@SERVER
  sha256sum -c --ignore-missing SHA256SUMS
- sudo apt install ./mt-web_0.14.1-1_amd64.deb
+ sudo apt install ./mt-web_0.15.0-1_amd64.deb
 
 [ FIRST STEPS ]  (FIRST-STEPS.md)
  1. Main login ......... sudo -u mt-web mt-web set-login

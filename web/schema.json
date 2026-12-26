@@ -14,6 +14,8 @@
    "columns":["name","running","band","width","mode","ssid","country","authentication","master-interface"],
    "fields":[{"name":"ssid","label":"SSID","required":true,"help":"The name of the network. Connected devices are cut off when it changes"},
     {"name":"country","label":"Country","help":"As RouterOS spells it","suggest":["Austria","Croatia","Germany","Hungary","Italy","Slovenia","Switzerland"]}]},
+  {"key":"wifi-client","custom":true,"path":"interface/wifi/registration-table","title":"Registered devices","none":"No registered devices","each":"device","refresh":20,"always":3,"can":[],
+   "columns":["interface","ssid","mac-address","last-ip","signal","band","authentication","vlan-id","uptime","last-activity","tx-rate","rx-rate","tx","rx"],"fields":[]},
   {"key":"lte","custom":true,"path":"interface/lte","title":"LTE","none":"No LTE modems","can":[],
    "columns":["name","running","current-operator","access-technology","primary-band","session-uptime","rssi","rsrp","rsrq","sinr","ri","problem"],"fields":[]}]},
  {"key":"addresses","title":"Addresses","icon":"pin","tables":[

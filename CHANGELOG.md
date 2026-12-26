@@ -3,6 +3,13 @@
 All published and unpublished versions of MikroTik Web Overseer (`mt-web`), newest first.
 Made from `packaging/debian/changelog` by `packaging/changelog-md.sh`. Do not edit by hand.
 
+## 0.15.0 (2026-12-26)
+
+- WiFi and LTE: new tab Registered devices. It shows the devices that are connected over WiFi now, as /interface/wifi/registration-table print does. Every router has a table of its own, with its name above it.
+- Registered devices also works with the older wireless package and with RouterOS 6.
+- Registered devices is refreshed every 20 seconds, and its search finds a device by MAC address, SSID or router.
+- Registered devices leaves out routers without WiFi.
+
 ## 0.14.1 (2026-12-26)
 
 - Every client has a table of its own, with its own heading line, on the pages Interfaces, WiFi and LTE, Addresses, Bridge, VLANs, DHCP, DNS & Routes, Firewall, Port forwarding, WireGuard, Netwatch, Scripts & Scheduler, Users and Files, and on their tabs. This replaces the border between the clients.

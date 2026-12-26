@@ -1,3 +1,16 @@
+mt-web (0.15.0-1) unstable; urgency=medium
+
+  * WiFi and LTE: new tab Registered devices. It shows the devices that are
+    connected over WiFi now, as /interface/wifi/registration-table print
+    does. Every router has a table of its own, with its name above it.
+  * Registered devices also works with the older wireless package and with
+    RouterOS 6.
+  * Registered devices is refreshed every 20 seconds, and its search finds a
+    device by MAC address, SSID or router.
+  * Registered devices leaves out routers without WiFi.
+
+ -- mt-web local build <root@localhost>  Sat, 26 Dec 2026 20:00:00 +0100
+
 mt-web (0.14.1-1) unstable; urgency=medium
 
   * Every client has a table of its own, with its own heading line, on the

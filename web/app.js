@@ -49,10 +49,11 @@ const NAMES = {
   'factory-software': 'Factory version', 'build-time': 'RouterOS built', 'bad-blocks': 'Bad blocks', 'write-sect-since-reboot': 'Sectors written since restart', 'write-sect-total': 'Sectors written in total',
   connected: 'Connection', 'tunnel-address': 'Tunnel address', 'public-key': 'Public key', 'last-handshake': 'Last handshake', 'current-endpoint-address': 'Connected from', rx: 'Received', tx: 'Sent',
   group: 'Group', policy: 'Rights', via: 'Through', when: 'Logged in since', 'last-logged-in': 'Last login',
+  ssid: 'SSID', 'last-ip': 'Last IP address', signal: 'Signal', 'vlan-id': 'VLAN ID', 'last-activity': 'Last activity', 'tx-rate': 'Send rate', 'rx-rate': 'Receive rate',
   timeout: 'Expires in', 'current-tagged': 'Tagged now', 'current-untagged': 'Untagged now',
 };
 const NUMERIC = new Set(['distance', 'packets', 'bytes', 'rx', 'tx', 'size', 'run-count', 'pvid', 'vlan-id', 'mtu']);
-const TIGHT = new Set(['mac-address', 'address', 'since', 'last-started', 'next-run', 'last-modified', 'creation-time', 'interval', 'name', 'last-handshake', 'last-logged-in', 'when']);
+const TIGHT = new Set(['mac-address', 'address', 'since', 'last-started', 'next-run', 'last-modified', 'creation-time', 'interval', 'name', 'last-handshake', 'last-logged-in', 'when', 'signal', 'uptime', 'last-activity']);
 
 const state = { full: false, admin: false, size: localStorage.getItem('cards') || 'large', user: '', sections: [], clients: [], devices: [], tab: {}, filter: '', answers: '', traffic: new Map(), polled: {}, v6: new Set(), picked: new Set(), client: '', needs: false, type: '', same: '' };
 let visit = 0; // grows with every navigation, so late answers for an old view are dropped
@@ -210,6 +211,7 @@ function cell(t, row, col) {
   }
   if ((col === 'endpoint-port' && v === '0') || (col === 'persistent-keepalive' && v === '0s')) return '';
   if (['bytes', 'rx', 'tx'].includes(col) || (col === 'size' && t.download)) return bytes(v);
+  if (['tx-rate', 'rx-rate'].includes(col)) return /^\d+$/.test(v) ? rate(+v) : v;
   if (col === 'packets') return /^\d+$/.test(v) ? Number(v).toLocaleString('en') : v;
   return v;
 }
@@ -500,15 +502,20 @@ function perClient(list, client) {
 }
 
 function tableView(t, results) {
-  const merged = chosen() === 'all' && state.devices.length > 1;
-  const good = results.filter((r) => r.rows);
+  const several = chosen() === 'all' && state.devices.length > 1;
+  // Tables with `each` have one table for every router, with its name above it instead of in every line.
+  const merged = several && !t.each;
+  const good = results.filter((r) => r.rows && !(t.each && r.missing));
   const owner = (id) => clientName(deviceOf(id));
   const place = (id) => deviceOf(id).location ?? '';
   const all = good.flatMap((r) => r.rows.map((row, i) => ({ device: r.device, row, rows: r.rows, i })));
   // Columns that are empty everywhere only take space.
-  const cols = t.columns.filter((c, i) => i < (t.always ?? 2) || all.some((x) => x.row[c]));
+  const used = (rows) => t.columns.filter((c, i) => i < (t.always ?? 2) || rows.some((x) => x.row[c]));
+  const allCols = used(all);
+  const colsOf = (device) => (t.each ? used(all.filter((x) => x.device === device)) : allCols);
   const right = (c) => (NUMERIC.has(c) ? 'r num' : TIGHT.has(c) ? 'tight' : '');
   const lines = all.map(({ device, row, rows, i }) => {
+    const cols = colsOf(device);
     const live = t.live && liveCells(device, row.name);
     const tr = h('tr', { class: row.disabled === 'true' ? 'off' : row.connected === 'true' ? 'connected' : '' },
       t.left && state.full && h('td', { class: 'tools left' }, tools(t, device, row, rows)),
@@ -518,30 +525,36 @@ function tableView(t, results) {
         n === 0 && row.disabled === 'true' && [' ', badge('disabled')],
         n === 0 && row.dynamic === 'true' && [' ', h('span', { class: 'badge', title: 'Created by the router itself' }, 'dynamic')])),
       live, !t.left && h('td', { class: 'tools' }, tools(t, device, row, rows)));
-    const text = [merged ? `${owner(device)} ${place(device)} ${deviceName(device)}` : '', ...t.columns.map((c) => row[c] ?? '')].join(' ').toLowerCase();
-    return { tr, text, client: deviceOf(device).client };
+    const text = [several ? `${owner(device)} ${place(device)} ${deviceName(device)}` : '', ...t.columns.map((c) => row[c] ?? '')].join(' ').toLowerCase();
+    return { tr, text, device, client: deviceOf(device).client };
   });
   const none = h('td', { class: 'empty', colSpan: 30 });
   const noneRow = h('tr', null, none);
-  const table = (rows) => h('div', { class: 'card scroll' }, h('table', { class: cols.length > 10 ? 'many' : '' },
+  const table = (rows, cols = allCols) => h('div', { class: 'card scroll' }, h('table', { class: cols.length > 10 ? 'many' : '' },
     h('thead', null, h('tr', null, t.left && state.full && h('th', { 'aria-label': 'Buttons' }), merged && [h('th', null, 'Client'), h('th', null, 'Location'), h('th', null, 'Device')], t.ordered && h('th', { class: 'r' }, '#'),
       cols.map((c) => h('th', { class: NUMERIC.has(c) ? 'r' : '' }, label(t, c))),
       t.live && [h('th', { class: 'r' }, h('span', { class: 'key rx' }), 'Receive'), h('th', { class: 'r' }, h('span', { class: 'key tx' }), 'Transmit'), h('th', null, 'Last 2 minutes')],
       !t.left && h('th', null, h('span', { class: 'muted' }, '')))),
     h('tbody', null, rows)));
   // Every client has a table of its own, with its own head. A search hides the tables without a match.
-  const tables = perClient(lines, (l) => l.client).map((own) => ({ own, el: table(own.map((l) => l.tr)) }));
+  const ofDevice = ({ device }) => {
+    const own = lines.filter((l) => l.device === device);
+    const rows = own.length ? own.map((l) => l.tr) : h('tr', null, h('td', { class: 'empty', colSpan: 30 }, t.none));
+    return { own, name: fullName(deviceOf(device)).toLowerCase(), el: h('section', { class: 'device-table' }, several && h('h2', null, fullName(deviceOf(device)), ' ', badge(own.length)), table(rows, colsOf(device))) };
+  };
+  const tables = t.each ? good.map(ofDevice) : perClient(lines, (l) => l.client).map((own) => ({ own, el: table(own.map((l) => l.tr)) }));
   const empty = table(noneRow);
   const apply = () => {
     let left = 0;
-    for (const { own, el } of tables) {
+    for (const { own, name, el } of tables) {
       for (const { tr, text } of own) tr.hidden = !text.includes(state.filter.toLowerCase());
-      const seen = own.filter((l) => !l.tr.hidden).length;
+      // A router without entries is found by its name.
+      const seen = own.length ? own.filter((l) => !l.tr.hidden).length : Number(name?.includes(state.filter.toLowerCase()) ?? false);
       el.hidden = !seen;
       left += seen;
     }
     empty.hidden = noneRow.hidden = left > 0;
-    none.textContent = lines.length ? 'Nothing matches the search' : good.length ? t.none ?? 'Nothing here yet' : 'No data';
+    none.textContent = tables.length ? 'Nothing matches the search' : good.length ? t.none ?? 'Nothing here yet' : 'No data';
   };
   const search = h('input', { type: 'search', placeholder: 'Search', 'aria-label': 'Search', value: state.filter, oninput: () => { state.filter = search.value; apply(); } });
   apply();

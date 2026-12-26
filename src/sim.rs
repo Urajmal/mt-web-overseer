@@ -1126,6 +1126,17 @@ fn seed(branch: bool) -> (HashMap<String, Value>, HashMap<String, Vec<u8>>) {
         rows.push(json!({"name": name, "type": kind, "size": files[name].len().to_string(), "last-modified": "2026-12-15 03:00:01"}));
     }
     put("file", rows);
+    if branch {
+        // Last, so that the ids of the other rows stay as they are.
+        put("interface/wifi/registration-table", vec![
+            json!({"interface": "wifi1", "ssid": "Branch", "mac-address": "02:00:5E:10:00:21", "uptime": "3h12m5s", "last-activity": "10ms", "signal": "-52", "auth-type": "wpa3-psk",
+                "band": "5ghz-ax", "tx-rate": "1200900000", "rx-rate": "960700000", "packets": "81233,40210", "bytes": "98234112,7340032", "authorized": "true"}),
+            json!({"interface": "wifi1", "ssid": "Branch", "mac-address": "02:00:5E:10:00:22", "uptime": "41m8s", "last-activity": "1s250ms", "signal": "-67", "auth-type": "wpa2-psk",
+                "band": "5ghz-ac", "tx-rate": "433300000", "rx-rate": "390000000", "packets": "9120,5011", "bytes": "10485760,1048576", "authorized": "true"}),
+            json!({"interface": "wifi2", "ssid": "Branch", "mac-address": "02:00:5E:10:00:23", "uptime": "2d4h", "last-activity": "320ms", "signal": "-71", "auth-type": "wpa2-psk",
+                "band": "2ghz-n", "tx-rate": "72200000", "rx-rate": "65000000", "packets": "1200,980", "bytes": "524288,262144", "authorized": "true"}),
+        ]);
+    }
 
     let one = [
         ("system/identity", json!({"name": if branch {"Branch"} else {"Office"}})),
@@ -1162,6 +1173,10 @@ pub fn use_wireless(m: &mut HashMap<String, Value>) {
             "country": "austria", "security-profile": "house", "running": "true", "disabled": "false"},
         {".id": "*3", "name": "wlan-guest", "master-interface": "wlan1", "mode": "ap-bridge", "ssid": "Open guests",
             "country": "austria", "security-profile": "default", "running": "false", "disabled": "true"},
+    ]));
+    m.insert("interface/wireless/registration-table".into(), json!([
+        {".id": "*1", "interface": "wlan1", "mac-address": "02:00:5E:20:00:31", "ap": "false", "uptime": "1h2m3s", "last-activity": "20ms", "signal-strength": "-61dBm@6Mbps",
+            "authentication-type": "wpa2-psk", "tx-rate": "144.4Mbps-20MHz/2S/SGI", "rx-rate": "130Mbps-20MHz/2S", "packets": "5100,4100", "bytes": "2097152,1048576", "last-ip": "192.168.20.31"},
     ]));
 }
 

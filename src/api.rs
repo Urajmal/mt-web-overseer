@@ -521,8 +521,13 @@ impl App {
                 let t = self.table(table)?;
                 ok(self.each(req, &who, |c| {
                     if t["custom"] == true {
-                        let rows = if *table == "lte" { wifi::lte(c)? } else { wifi::interfaces(c)?.map(|all| all.into_iter().map(|i| i.row).collect()) };
-                        return Ok(json!({"rows": rows.unwrap_or_default()}));
+                        let rows = match *table {
+                            "lte" => wifi::lte(c)?,
+                            "wifi-client" => wifi::registrations(c)?,
+                            _ => wifi::interfaces(c)?.map(|all| all.into_iter().map(|i| i.row).collect()),
+                        };
+                        // `missing`: the router has nothing of this kind, which is not the same as an empty table.
+                        return Ok(json!({"missing": rows.is_none(), "rows": rows.unwrap_or_default()}));
                     }
                     let rows = router(rows(c, t))?;
                     // The page hides fields that version 6 does not have.

@@ -467,3 +467,7 @@ td.tools.left { position: static; text-align: left; padding-left: 8px; }
 #admin-results .mono { user-select: all; }
 /* Tables with very many columns, such as the peers, stay within the window. */
 .many :is(th, td):not(:first-child, .tools) { padding-left: 4px; padding-right: 4px; }
+/* 0.15.0: Registered devices, a table for each router */
+.device-table { display: grid; gap: 6px; min-width: 0; }
+.device-table[hidden] { display: none; }
+.device-table h2 { margin: 6px 0 0; }

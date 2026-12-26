@@ -193,6 +193,35 @@ fn wireless(it: &Value, profiles: &[Value]) -> Iface {
     iface(WIRELESS, it, band, text(it, "channel-width"), text(it, "mode"), text(it, "ssid"), text(it, "country"), security)
 }
 
+/// The devices that are connected over WiFi now, from the registration table of both packages.
+/// None when the router has no WiFi interface.
+pub fn registrations(c: &Client) -> Res<Option<Vec<Value>>> {
+    let table = |package: &str| optional(c, &format!("{package}/registration-table"));
+    let (new, old) = (table(WIFI)?.unwrap_or_default(), table(WIRELESS)?.unwrap_or_default());
+    // The older table has neither SSID nor band: they come from the interface.
+    let own = optional(c, WIRELESS)?.unwrap_or_default();
+    if new.is_empty() && own.is_empty() && optional(c, WIFI)?.unwrap_or_default().is_empty() {
+        return Ok(None);
+    }
+    let both = [("wifi", new), ("wireless", old)];
+    Ok(Some(both.iter().flat_map(|(package, rows)| rows.iter().map(|r| registration(package, r, &own))).collect()))
+}
+
+fn registration(package: &str, r: &Value, own: &[Value]) -> Value {
+    let iface = named(own, text(r, "interface")).filter(|_| package == "wireless").unwrap_or(&Value::Null);
+    // `-61`, or `-61dBm@6Mbps` in the older package.
+    let signal = first([text(r, "signal"), text(r, "signal-strength")]).split('@').next().unwrap_or("").trim_end_matches("dBm").trim();
+    let signal = if signal.is_empty() { String::new() } else { format!("{signal} dBm") };
+    // Sent and received by the router, in one value.
+    let (tx, rx) = text(r, "bytes").split_once(',').unwrap_or_default();
+    json!({".id": format!("{package}{}", text(r, ".id")), "interface": text(r, "interface"), "ssid": first([text(r, "ssid"), text(iface, "ssid")]),
+        "mac-address": text(r, "mac-address"), "last-ip": text(r, "last-ip"), "signal": signal,
+        "band": band(first([text(r, "band"), text(iface, "band")]), text(iface, "frequency"), ""),
+        "authentication": first([text(r, "auth-type"), text(r, "authentication-type")]), "vlan-id": text(r, "vlan-id"),
+        "uptime": text(r, "uptime"), "last-activity": text(r, "last-activity"),
+        "tx-rate": text(r, "tx-rate"), "rx-rate": text(r, "rx-rate"), "tx": tx.trim(), "rx": rx.trim()})
+}
+
 /// What WPA allows: 8 to 63 printable ASCII characters, or 64 hex digits.
 pub fn valid_passphrase(p: &str) -> bool {
     let n = p.len();

@@ -28,6 +28,8 @@ All pictures are from the demo, with simulated routers.
 | **Users:** the users, groups and logins of the routers themselves | **Files, Upload:** a file of your computer goes to a router and is compared |
 | ![New admin user on several routers](docs/images/push-admin.png) | ![Interfaces of all routers](docs/images/interfaces.png) |
 | **Push admin user:** one new user on several routers, with its own password on each | **Interfaces:** a table for each client |
+| ![Devices registered over WiFi](docs/images/registered.png) | |
+| **WiFi and LTE, Registered devices:** who is connected over WiFi, a table for each router | |
 
 ## Download and manual
 
@@ -35,8 +37,8 @@ Each [release on GitHub](https://github.com/Urajmal/mt-web-overseer/releases/lat
 
 | File | What it is |
 |---|---|
-| `mt-web_0.14.1-1_amd64.deb` | The Ubuntu package (amd64) |
-| `mt-web_0.14.1-1_amd64.deb.sig` | Its signature. Updates from the page install only signed packages |
+| `mt-web_0.15.0-1_amd64.deb` | The Ubuntu package (amd64) |
+| `mt-web_0.15.0-1_amd64.deb.sig` | Its signature. Updates from the page install only signed packages |
 | `SHA256SUMS` | Checksums of all files: `sha256sum -c --ignore-missing SHA256SUMS` checks the ones you downloaded |
 | `MikroTik-Web-Overseer-Manual.pdf` | All manuals below in one PDF |
 | `MikroTik-Web-Overseer.nfo` | One page: what it does, install, first steps |
@@ -48,10 +50,10 @@ What changed in each version: [CHANGELOG.md](CHANGELOG.md).
 
 ### With the package (easiest)
 
-`dist/` holds the package `mt-web_0.14.1-1_amd64.deb` and seven manuals. Copy the package to the server and run:
+`dist/` holds the package `mt-web_0.15.0-1_amd64.deb` and seven manuals. Copy the package to the server and run:
 
 ```
-sudo apt install ./mt-web_0.14.1-1_amd64.deb
+sudo apt install ./mt-web_0.15.0-1_amd64.deb
 sudo -u mt-web mt-web set-login
 sudo systemctl restart mt-web
 ```
@@ -244,6 +246,7 @@ Backups hold passwords and keys. The program never deletes them by itself, so lo
 - **Restart and Shutdown** ask first and are written to the log. They are off while a router does not answer. A router that was shut down cannot be switched on from here: somebody has to unplug its power and plug it in again.
 - **Filters:** client, device type (Router, Access point, Switch) and device, on every page about routers. Devices with the same name are one entry, for example `L009UiGS-2HaxD (2)`, and it shows all of them. The type is set in **Device settings**.
 - **Location and clients:** the tables that show several routers have the columns **Client**, **Location** and **Device**. Every client has a table of its own, with its own heading line. The search of a table also finds a location. Where routers are ticked or chosen, they are written as name - location - client.
+- **Registered devices:** this tab of **WiFi and LTE** shows the devices that are connected over WiFi now, like `/interface/wifi/registration-table print`: interface, SSID, MAC address, signal, band, authentication, uptime, rates and traffic. Every router has a table of its own, with its name above it, also when nobody is connected. Routers without WiFi are left out. The older `wireless` package and RouterOS 6 work too, and show the last IP address in addition. Sent and Received are seen from the router. The list is refreshed every 20 seconds and only shown: nothing can be changed there.
 - **Needs update:** this button on **Updates and backups** shows only the routers with a RouterOS or firmware update. Click it again to see all. Routers that it hides are not checked or updated, also when they are ticked.
 - **The chosen router** stands next to the name of every section, with its client and location.
 - **Menu:** **Fold the menu** at its bottom leaves only the icons, and **Unfold the menu** opens it again. It slides, unless the computer is set to show less motion. The browser remembers the choice.
