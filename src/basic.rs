@@ -12,7 +12,7 @@ pub const ALL: [&str; 3] = ["ntp", "logging", "script"];
 /// What has the buttons Enable and Disable, each run alone and at once.
 pub const SWITCHES: [&str; 5] = ["service", "cloud", "romon", "syncookies", "leds"];
 /// Services that can be turned on and off here. WinBox is left out on purpose.
-pub const SERVICES: [&str; 7] = ["api", "api-ssl", "www", "telnet", "ftp", "ssh", "www-ssl"];
+pub const SERVICES: [&str; 8] = ["api", "api-ssl", "www", "telnet", "ftp", "ssh", "www-ssl", "reverse-proxy"];
 
 pub const SCRIPT_NAME: &str = "si_ipv4_update";
 /// Fills the firewall address list `si_ipv4`.
@@ -43,6 +43,7 @@ pub fn title(what: &str) -> &'static str {
         "leds" => "LEDs",
         "romon" => "RoMON",
         "syncookies" => "TCP SynCookies",
+        "dns" => "Block DNS from the internet",
         _ => "",
     }
 }
@@ -103,6 +104,7 @@ pub fn push(c: &Client, what: &str, form: &Value) -> Res<String> {
             std::thread::sleep(Duration::from_secs(2));
             Ok(format!("Drift reset. State now: {}", text(&router(c.get("system/ntp/client"))?, "status")))
         }
+        "dns" => block_dns(c),
         "logging" => logging(c, form["lines"].as_u64().unwrap_or(1000)),
         "script" => {
             let source = Some(text(form, "script")).filter(|s| !s.is_empty()).unwrap_or(SCRIPT);
@@ -113,6 +115,55 @@ pub fn push(c: &Client, what: &str, form: &Value) -> Res<String> {
         }
         _ => fail(400, "input", "Unknown setting"),
     }
+}
+
+/// Whether a firewall rule drops all DNS of this protocol from the WAN, and does nothing else. A rule with one more
+/// condition, such as a source address, blocks less, so it does not count.
+fn blocks_dns(r: &Value, protocol: &str) -> bool {
+    const SAME: [(&str, &str); 4] = [("chain", "input"), ("action", "drop"), ("dst-port", "53"), ("in-interface-list", "WAN")];
+    const OTHER: [&str; 10] = [".id", "protocol", "disabled", "dynamic", "invalid", "bytes", "packets", "comment", "log", "log-prefix"];
+    text(r, "protocol") == protocol
+        && SAME.iter().all(|(k, v)| text(r, k) == *v)
+        && r.as_object().is_some_and(|m| m.iter().all(|(k, v)| SAME.iter().any(|(s, _)| s == k) || OTHER.contains(&k.as_str()) || v == ""))
+}
+
+/// Drops DNS questions from the interface list WAN, over UDP and TCP. The rules go above all other input rules: at the
+/// end, an accept rule before them would win.
+fn block_dns(c: &Client) -> Res<String> {
+    let members = router(c.get("interface/list/member"))?;
+    if !list(&members).any(|m| m["list"] == "WAN" && m["disabled"] != "true") {
+        return fail(400, "input", "The interface list WAN is missing or empty on this router, so the rules would block nothing. Nothing was changed. \
+            Put the internet interface into it under Interfaces > Interface List");
+    }
+    let rules = router(c.get("ip/firewall/filter"))?;
+    let input: Vec<&Value> = list(&rules).filter(|r| r["chain"] == "input" && r["dynamic"] != "true").collect();
+    let mut notes = Vec::new();
+    for protocol in ["udp", "tcp"] {
+        let name = protocol.to_uppercase();
+        let same = |r: &&&Value| blocks_dns(r, protocol);
+        let there = input.iter().filter(same).find(|r| r["disabled"] != "true").or_else(|| input.iter().find(same));
+        let Some(r) = there else {
+            let mut new = json!({"chain": "input", "action": "drop", "protocol": protocol, "in-interface-list": "WAN", "dst-port": "53",
+                "comment": format!("Block DNS from the internet ({name})")});
+            if let Some(first) = input.first() {
+                new["place-before"] = first[".id"].clone();
+            }
+            written(c.call("PUT", "ip/firewall/filter", Some(&new), false))?;
+            notes.push(format!("{name} rule added at the top"));
+            continue;
+        };
+        if r["disabled"] == "true" {
+            written(c.call("PATCH", &format!("ip/firewall/filter/{}", text(r, ".id")), Some(&json!({"disabled": "false"})), false))?;
+            notes.push(format!("{name} rule turned on"));
+        } else {
+            notes.push(format!("{name} rule was there already"));
+        }
+        // The order of the owner stays. An accept rule above may let DNS through.
+        if input.iter().take_while(|x| x[".id"] != r[".id"]).any(|x| x["action"] == "accept" && x["disabled"] != "true") {
+            notes.push(format!("the {name} rule is below an accept rule, so check the order under Firewall"));
+        }
+    }
+    Ok(format!("DNS from WAN is dropped: {}", notes.join(", ")))
 }
 
 /// Turns one thing on or off and says what was done. `name` is only for services, `interval` only for Cloud.
@@ -250,6 +301,8 @@ pub fn now(c: &Client) -> Res<Value> {
     let actions = part("system/logging/action")?;
     let (cloud, leds) = (part("ip/cloud")?, part("system/leds/settings")?);
     let (romon, ip) = (part("tool/romon")?, part("ip/settings")?);
+    let filter = part("ip/firewall/filter")?;
+    let dropped = |p: &str| list(&filter).any(|r| r["disabled"] != "true" && blocks_dns(r, p));
     Ok(json!({
         "services": services,
         "identity": identity["name"],
@@ -260,6 +313,7 @@ pub fn now(c: &Client) -> Res<Value> {
         "leds": leds["all-leds-off"].as_str().map(|v| v == "never"),
         "romon": on(&romon, "enabled"),
         "syncookies": on(&ip, "tcp-syncookies"),
+        "dns": filter.is_array().then(|| dropped("udp") && dropped("tcp")),
     }))
 }
 
@@ -271,6 +325,13 @@ fn service_switch(c: &Client, d: &Device, name: &str, on: bool) -> Res<String> {
     let now = router(c.get("ip/service"))?;
     let Some(s) = service(&now, name) else { return fail(502, "unsupported", format!("{name} does not exist on this router")) };
     let already = (s["disabled"] != "true") == on;
+    // Of two services on one port, only the one that starts first answers. After a restart that could be the other one,
+    // and www-ssl may be the way of this page into the router.
+    let same_port = |x: &&Value| x["name"] != name && x["dynamic"] != "true" && x["disabled"] != "true" && !text(x, "port").is_empty() && x["port"] == s["port"];
+    if let Some(other) = list(&now).find(same_port).filter(|_| on && !already) {
+        return fail(409, "input", format!("{name} stays off: it uses port {}, the same as {}, which is on. Only one of them could answer. \
+            Give one of them another port under IP > Services first", text(s, "port"), text(other, "name")));
+    }
     let mut new = json!({"disabled": (!on).to_string()});
     let mut notes = String::new();
     // Without a certificate the encrypted services are on, but nothing can connect.

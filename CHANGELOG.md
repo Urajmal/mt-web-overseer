@@ -3,6 +3,17 @@
 All published and unpublished versions of MikroTik Web Overseer (`mt-web`), newest first.
 Made from `packaging/debian/changelog` by `packaging/changelog-md.sh`. Do not edit by hand.
 
+## 0.16.0 (2026-12-27)
+
+- Users: new tab Replace admin user. It makes a new administrator on a router, tests the new login, and only then changes the username and password in the device settings of this page. The new password is shown once. The old user stays on the router until you disable it.
+- Users, Push admin user: the card has the full width, and a slider sets the password length.
+- Basic settings: IP services has reverse-proxy. A service is not turned on while another one that is on uses the same port.
+- Basic settings: new table Block DNS from the internet. Push adds firewall rules at the top that drop port 53, UDP and TCP, from the interface list WAN. Pushing again adds nothing twice.
+- DHCP, DNS & Routes, DNS: the Edit window has the button Apply Arnes DNS Servers (193.2.1.66 and 193.2.1.72). Own servers can still be added.
+- Updates and backups: the list of routers has the column Location.
+- A thin line separates the locations of a client on Interfaces, WiFi and LTE, Addresses, Bridge, VLANs, Routes, Address lists, WireGuard, Scripts & Scheduler, Users and Files.
+- The server looks for a new version of this program every hour. A red dot next to About and updates shows that there is one.
+
 ## 0.15.0 (2026-12-26)
 
 - WiFi and LTE: new tab Registered devices. It shows the devices that are connected over WiFi now, as /interface/wifi/registration-table print does. Every router has a table of its own, with its name above it.

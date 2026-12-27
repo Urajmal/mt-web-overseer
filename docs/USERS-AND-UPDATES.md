@@ -94,7 +94,7 @@ How it is protected: the webpage runs without special rights. It only writes the
 
 Shows the version, the owner, the license, what is new, and for users with webpage settings also updates.
 
-1. **Check for updates** asks GitHub (`Urajmal/mt-web-overseer`) for the newest version. The page also does it by itself when you open it, at most once a day.
+1. **Check for updates** asks GitHub (`Urajmal/mt-web-overseer`) for the newest version. The server also does it by itself every hour. Only the question for the newest version is sent, nothing about you or your routers. A red dot next to **About and updates** in the menu shows that there is a newer version. Nothing is installed by itself.
 2. If there is a newer version, the button **Update** appears.
 3. The server downloads the package and checks its signature. Then it installs it and restarts the webpage. Log in again after about a minute.
 
@@ -126,4 +126,4 @@ From 0.5.1 on, the page asks `Urajmal/mt-web-overseer`. Version 0.5.0 asked `Ura
 
 - If `Urajmal/mt-web` exists: rename it with `gh repo rename mt-web-overseer -R Urajmal/mt-web`. GitHub then sends git and web visitors of the old name on to the new one. Never create a new repository called `mt-web` afterwards, or that stops.
 - If it does not exist: create `Urajmal/mt-web-overseer`, push the source, then publish with `bash packaging/release.sh --publish`.
-- A server that still runs 0.5.0 may not find the new name by itself. Install the current version by hand once, for example `sudo apt install ./mt-web_0.15.0-1_amd64.deb`. After that, **Check for updates** works.
+- A server that still runs 0.5.0 may not find the new name by itself. Install the current version by hand once, for example `sudo apt install ./mt-web_0.16.0-1_amd64.deb`. After that, **Check for updates** works.

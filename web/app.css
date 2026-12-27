@@ -463,7 +463,6 @@ td.tools.left { position: static; text-align: left; padding-left: 8px; }
 /* 0.14.0: Needs update, and Push admin user */
 .answers .answers-update .dot { background: var(--warn); }
 .answers .answers-update[aria-pressed="true"] { background: var(--warn-soft); color: var(--warn-ink); }
-.admin-user { max-width: 760px; }
 #admin-results .mono { user-select: all; }
 /* Tables with very many columns, such as the peers, stay within the window. */
 .many :is(th, td):not(:first-child, .tools) { padding-left: 4px; padding-right: 4px; }
@@ -471,3 +470,20 @@ td.tools.left { position: static; text-align: left; padding-left: 8px; }
 .device-table { display: grid; gap: 6px; min-width: 0; }
 .device-table[hidden] { display: none; }
 .device-table h2 { margin: 6px 0 0; }
+/* 0.16.0: a thin line between the locations of one client */
+/* Of two borders with the same width, a double one is drawn instead of the solid one of the line above. */
+tbody tr.new-place td { border-top: 1px double var(--accent); }
+/* Replace admin user: slightly red, because it can lock somebody out */
+.tabs button.risky { background: var(--bad-soft); color: var(--bad-ink); }
+.tabs button.risky[aria-selected=true] { background: var(--bad-soft); color: var(--bad-ink); box-shadow: inset 0 0 0 1px var(--bad); }
+.replace-warning { border-color: var(--bad); background: var(--bad-soft); }
+.replace-warning .bar { color: var(--bad-ink); }
+.replace-warning ol { margin: 0; padding-left: 22px; display: grid; gap: 4px; }
+.slider { display: flex; align-items: center; gap: 12px; min-height: 30px; }
+.slider input[type=range] { flex: 1; min-width: 0; min-height: 0; padding: 0; border: 0; background: none; accent-color: var(--accent); cursor: pointer; }
+.slider output { min-width: 96px; font-weight: 600; font-variant-numeric: tabular-nums; }
+#arnes { align-items: center; flex-wrap: wrap; }
+/* A newer version of this program */
+nav a .news { width: 9px; height: 9px; border-radius: 50%; background: var(--bad); flex: none; }
+body.folded nav a .news { position: absolute; top: 3px; right: 4px; }
+@media (max-width: 860px) { body.folded nav a .news { position: static; } }

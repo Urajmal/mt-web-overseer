@@ -1,6 +1,6 @@
 //! The automatic checks of the program. Everything goes over real sockets, to simulated routers.
 use mt_web::client::fingerprint;
-use mt_web::config::{Config, Limits};
+use mt_web::config::{Config, Limits, Release};
 use mt_web::http::Request;
 use mt_web::status::Status;
 use mt_web::store::{Customer, Device, Proto, Store};
@@ -50,7 +50,7 @@ impl Web {
         let dir = folder(name);
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
-        let mut config = Config { port, data: dir.clone(), limits, hosts: vec!["routers.example".into()], newest: site.into(), ..Config::default() };
+        let mut config = Config { port, data: dir.clone(), limits, hosts: vec!["routers.example".into()], newest: site.into(), release: Release { latest: String::new(), ..Release::default() }, ..Config::default() };
         adjust(&mut config, &dir);
         let (server, _) = tls::load(&config).unwrap();
         auth::set_login(&dir, LOGIN, LOGIN_PASSWORD).unwrap();
@@ -1379,6 +1379,67 @@ fn flip(web: &Web, what: &str, on: bool, more: Value) -> (u16, Value) {
 }
 
 #[test]
+fn reverse_proxy_is_switched_unless_another_service_has_its_port() {
+    for (name, s) in every_kind() {
+        let web = Web::start(&format!("proxy-{name}"), &[("a", &s)]);
+        let shown = || web.api("GET", "basic/now?device=a", Value::Null).1["results"][0]["services"]["reverse-proxy"].clone();
+        let set = |n: &str, port: &str, disabled: &str| {
+            let mut menus = s.menus.lock().unwrap();
+            let row = menus.get_mut("ip/service").unwrap().as_array_mut().unwrap().iter_mut().find(|x| x["name"] == n).unwrap();
+            (row["port"], row["disabled"]) = (port.into(), disabled.into());
+        };
+        let turn = |on: bool| flip(&web, "service", on, json!({"service": "reverse-proxy"})).1;
+        if s.v6 {
+            assert!(shown().is_null() && turn(true)["error"].is_string(), "{name}: RouterOS 6 does not have it");
+            continue;
+        }
+        set("www-ssl", "443", "false");
+        assert_eq!(shown(), false);
+        assert!(turn(true)["error"].as_str().unwrap().contains("the same as www-ssl"), "{name}");
+        assert_eq!(shown(), false, "{name}");
+        set("www-ssl", "8443", "false");
+        assert!(turn(true)["text"].is_string(), "{name}");
+        assert_eq!(shown(), true);
+        assert!(turn(false)["text"].is_string(), "{name}");
+        assert_eq!(shown(), false);
+    }
+}
+
+#[test]
+fn dns_from_the_internet_is_blocked_at_the_top_and_only_once() {
+    for (name, s) in every_kind() {
+        let web = Web::start(&format!("dns-block-{name}"), &[("a", &s)]);
+        let push = || web.api("POST", "basic", json!({"device": "a", "what": ["dns"], "form": {"ntp": ["192.0.2.1"], "interval": "5m", "lines": 1000, "script": "x"}}));
+        let input = || s.menus.lock().unwrap()["ip/firewall/filter"].as_array().unwrap().iter().filter(|r| r["chain"] == "input").cloned().collect::<Vec<_>>();
+        let shown = || web.api("GET", "basic/now?device=a", Value::Null).1["results"][0]["dns"].clone();
+        let before = input();
+        assert_eq!(shown(), false, "{name}");
+        let (status, v) = push();
+        assert!(status == 200 && v["results"][0]["text"].as_str().is_some_and(|t| t.contains("UDP rule added at the top")), "{name}: {v}");
+        let after = input();
+        assert_eq!(after.len(), before.len() + 2, "{name}");
+        for r in &after[..2] {
+            assert_eq!((&r["action"], &r["dst-port"], &r["in-interface-list"], r.get("place-before")), (&json!("drop"), &json!("53"), &json!("WAN"), None), "{name}: {r}");
+        }
+        let mut protocols = [after[0]["protocol"].clone(), after[1]["protocol"].clone()].map(|p| p.as_str().unwrap().to_string());
+        protocols.sort();
+        assert_eq!(protocols, ["tcp", "udp"], "{name}");
+        assert_eq!(shown(), true, "{name}");
+        // Again: nothing is doubled. A rule that was turned off is turned on.
+        push();
+        assert_eq!(input(), after, "{name}");
+        s.menus.lock().unwrap().get_mut("ip/firewall/filter").unwrap().as_array_mut().unwrap().iter_mut().find(|r| r[".id"] == after[0][".id"]).unwrap()["disabled"] = "true".into();
+        assert_eq!(shown(), false, "{name}");
+        push();
+        assert_eq!((input().len(), shown()), (after.len(), json!(true)), "{name}");
+        // Without a WAN list the rules would do nothing.
+        s.menus.lock().unwrap().insert("interface/list/member".into(), json!([]));
+        assert!(push().1["results"][0]["error"].as_str().unwrap().contains("WAN"), "{name}");
+        assert_eq!(input().len(), after.len(), "{name}");
+    }
+}
+
+#[test]
 fn enable_and_disable_buttons_on_every_kind_of_router() {
     for (name, s) in every_kind() {
         let web = Web::start(&format!("switch-{name}"), &[("a", &s)]);
@@ -1386,7 +1447,7 @@ fn enable_and_disable_buttons_on_every_kind_of_router() {
         let row = |n: &str| mt_web::secure::service(&s.menus.lock().unwrap()["ip/service"], n).unwrap().clone();
         let shown = |n: &str| web.api("GET", "basic/now?device=a", Value::Null).1["results"][0]["services"][n].clone();
         assert_eq!((shown("telnet"), shown("ssh"), shown(own)), (json!(false), json!(true), json!(true)), "{name}");
-        for n in mt_web::basic::SERVICES {
+        for n in mt_web::basic::SERVICES.into_iter().filter(|n| *n != "reverse-proxy") {
             // Twice: the second time it is so already.
             for again in [false, true] {
                 let on = flip(&web, "service", true, json!({"service": n})).1;
@@ -2738,6 +2799,84 @@ fn an_admin_user_is_pushed_once() {
         let log = std::fs::read_to_string(web.dir.join("log.jsonl")).unwrap();
         assert!(log.contains("chief") && !log.contains(good) && !log.contains(&long) && !log.contains("Other-Pass"), "{name}");
     }
+}
+
+#[test]
+fn the_login_is_replaced_only_after_it_was_tested() {
+    for (name, s) in every_kind() {
+        let web = Web::start(&format!("replace-admin-{name}"), &[("a", &s)]);
+        let good = "aB3$bbbbbbb-";
+        let replace = |user: &str, password: &str| web.api("POST", "replace-admin", json!({"device": "a", "user": user, "password": password}));
+        let stored = |n: &str| s.menus.lock().unwrap()["user"].as_array().unwrap().iter().find(|u| u["name"] == n).cloned();
+        let login = || web.api("GET", "info", Value::Null).1["devices"][0]["user"].clone();
+        let old = stored(sim::USER);
+        let untouched = |why: &str| {
+            assert_eq!((login(), stored(sim::USER)), (json!(sim::USER), old.clone()), "{name}: {why}");
+            assert_eq!(web.check("a").0, 200, "{name}: {why}: the page still gets in");
+        };
+        // Refused before anything is changed.
+        for (user, password, status) in [("admin", good, 400), ("Admin", good, 400), (sim::USER, good, 400), ("anna", good, 409), ("a b", good, 400), ("chief", "weak", 400)] {
+            assert_eq!(replace(user, password).0, status, "{name}: {user}");
+            untouched(user);
+        }
+        assert!(stored("chief").is_none());
+        // The new login is refused at once, or after some of its requests. Every time the old one stays, and the new user goes.
+        let steps = if s.proto == Proto::Https || s.proto == Proto::Http { 0..6 } else { 0..1 };
+        for n in steps {
+            s.others.store(n, Ordering::SeqCst);
+            let (status, v) = replace("chief", good);
+            assert!(status != 200, "{name} {n}: {v}");
+            assert_eq!(v["keep"], false, "{name} {n}: {v}");
+            assert!(stored("chief").is_none(), "{name} {n}: removed again");
+            assert!(!v.to_string().contains(good), "{name} {n}");
+            untouched("the new login fails");
+        }
+        s.others.store(usize::MAX, Ordering::SeqCst);
+        // An address limit of the old login goes to the new one.
+        let set = |k: &str, v: &str| s.menus.lock().unwrap().get_mut("user").unwrap().as_array_mut().unwrap().iter_mut().find(|u| u["name"] == sim::USER).unwrap()[k] = v.into();
+        set("address", "127.0.0.0/8");
+        let (status, v) = replace("chief", good);
+        assert_eq!((status, &v["old"]), (200, &json!(sim::USER)), "{name}: {v}");
+        let chief = stored("chief").unwrap();
+        assert_eq!((&chief["group"], &chief["password"], &chief["address"]), (&json!("full"), &json!(good), &json!("127.0.0.0/8")), "{name}");
+        assert_eq!(login(), "chief", "{name}");
+        assert!(stored(sim::USER).unwrap()["disabled"] != "true", "{name}: the old user is the way back");
+        // The page works without the old user, also after a restart, and protects its new login.
+        set("disabled", "true");
+        assert_eq!(web.check("a").0, 200, "{name}");
+        let me = web.row("router-user", "a", "name", "chief");
+        assert_eq!(web.change("router-user", "remove", "a", &me, json!({})).0, 400, "{name}");
+        let again = web.restarted(Limits::default());
+        again.log_in();
+        assert_eq!(again.check("a").0, 200, "{name}: the new password was saved");
+        for file in ["log.jsonl", "devices.json"] {
+            assert!(!std::fs::read_to_string(web.dir.join(file)).unwrap().contains(good), "{name}: {file}");
+        }
+    }
+}
+
+/// The new login stops working after each possible number of requests, also after it was saved. There is always a way in.
+#[test]
+fn a_replaced_login_that_stops_working_is_taken_back() {
+    let s = Sim::open(false, false, Proto::Https);
+    let web = Web::start("replace-admin-steps", &[("a", &s)]);
+    let login = || web.api("GET", "info", Value::Null).1["devices"][0]["user"].clone();
+    let mut put_back = 0;
+    for n in 0..200 {
+        s.others.store(n, Ordering::SeqCst);
+        let (status, v) = web.api("POST", "replace-admin", json!({"device": "a", "user": "chief", "password": "aB3$bbbbbbb-"}));
+        s.others.store(usize::MAX, Ordering::SeqCst);
+        if status == 200 {
+            assert_eq!(login(), "chief");
+            assert!(n > 8 && put_back > 0, "{n} {put_back}");
+            return assert_eq!(web.check("a").0, 200);
+        }
+        put_back += usize::from(v["error"].as_str().unwrap().contains("the old ones were put back"));
+        assert_eq!((login(), &v["keep"]), (json!(sim::USER), &json!(false)), "{n}: {v}");
+        assert!(!s.menus.lock().unwrap()["user"].as_array().unwrap().iter().any(|u| u["name"] == "chief"), "{n}");
+        assert_eq!(web.check("a").0, 200, "{n}");
+    }
+    panic!("it never worked");
 }
 
 #[test]

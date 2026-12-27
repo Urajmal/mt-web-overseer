@@ -43,6 +43,8 @@ Every feature of mt-overseer 0.4.0, and of its finished local branches, with its
 | NTP client, Reset drift | done | Basic settings. Reset drift needs version 7 |
 | Cloud on or off, interval, Update time, DNS name | done (Enable and Disable since 0.10.0) | Basic settings. Enable also runs Force Update, Disable removes the interval |
 | Turn IP services on and off, never the one in use off | done (on since 0.10.0) | Basic settings, a table with the status On or Off and both buttons, the usable one highlighted (0.12.0). The encrypted ones get a certificate |
+| reverse-proxy on and off | done (0.16.0) | Basic settings, IP services. Not while another service has its port |
+| Block DNS from the internet, UDP and TCP | done (0.16.0) | Basic settings. At the top of the input rules, never twice |
 | TCP SynCookies on and off | done (0.10.0) | Basic settings |
 | Logging | done | Basic settings |
 | SI address-list script with weekly job, editable | done (editable since 0.10.0) | Basic settings |
@@ -107,6 +109,9 @@ Every feature of mt-overseer 0.4.0, and of its finished local branches, with its
 | Users, groups and logins of the routers | done (0.13.0) | **Users**. RouterOS cannot disable groups; logins can only be ended |
 | New user of the group full on several routers, with a generated password for each | done (0.14.0) | **Users**, tab **Push admin user**. Existing users are skipped |
 | Show only routers that need an update | done (0.14.0) | **Updates and backups**, the button **Needs update** |
+| New login of this page on a router, tested before it is used | done (0.16.0) | **Users**, tab **Replace admin user**. The old user stays |
+| Thin line between the locations of a client | done (0.16.0) | On the pages about interfaces, addresses, routes, WireGuard, scripts, users and files |
+| Arnes DNS servers with one button | done (0.16.0) | **DHCP, DNS & Routes**, tab **DNS**, Edit |
 | Column Location | done (0.14.0) | All tables about several routers |
 | A table of its own for each client | done (0.14.1) | All tables about several routers. Replaces the border between clients of 0.14.0 |
 | Firewall address lists | done (0.9.0) | **Firewall**, tab **Address lists** |
@@ -118,6 +123,7 @@ Every feature of mt-overseer 0.4.0, and of its finished local branches, with its
 | Mark WG on routers reached through WireGuard | done (0.11.0) | **Overview**. By the connection label |
 | Resources of every router | done (0.10.0) | **Resources** |
 | Scripts and scheduled jobs in one section | done (0.10.0) | **Scripts & Scheduler** |
+| Hourly look for a new version, with a red dot in the menu | done (0.16.0) | **About and updates** |
 | About, and updates from GitHub | done (0.5.0) | **About and updates**. Installs only packages signed by the owner |
 | Let's Encrypt, uploaded certificate and HTTPS port, set in the page | done (0.4.0) | **Webpage certificate**. HTTP check on port 80 or DNS check via Cloudflare, renewed automatically |
 | Your own certificate on a router's HTTPS service (www-ssl), replacing the current one | done | Router page, **Replace HTTPS certificate**. RouterOS 7, encrypted connections only, proven by a fresh handshake, rolled back on failure, pin moved |

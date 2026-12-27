@@ -180,7 +180,7 @@ fn a_login_that_is_not_used_is_logged_out_in_the_log() {
     let _ = std::fs::remove_dir_all(&dir);
     auth::set_login(&dir, "owner", PASSWORD).unwrap();
     let limits = Limits { idle: Duration::from_millis(300), ..Limits::default() };
-    let app = Arc::new(App::new(&Config { data: dir.clone(), limits, ..Config::default() }, false).unwrap());
+    let app = Arc::new(App::new(&Config { data: dir.clone(), limits, release: Release { latest: String::new(), ..Release::default() }, ..Config::default() }, false).unwrap());
     App::watch(&app);
     let p = Page { app, dir };
     p.login("owner", PASSWORD).unwrap();
@@ -225,7 +225,7 @@ fn the_group_read_changes_nothing() {
         ("POST", "rows/pool/add"), ("POST", "rows/pool/edit"), ("POST", "rows/pool/remove"), ("POST", "rows/filter/move"), ("POST", "rows/script/run"), ("POST", "devices"),
         ("POST", "devices/test"), ("PUT", "devices/a"), ("DELETE", "devices/a"), ("POST", "devices/a/secure"), ("POST", "devices/a/router-cert"), ("PUT", "clients/c1"),
         ("DELETE", "clients/c1"), ("POST", "backup"), ("GET", "backups/b1"), ("DELETE", "backups/b1"), ("POST", "devices/a/power"), ("POST", "rows/file/remove"), ("GET", "download?device=a&id=*1"), ("GET", "passphrase?device=a&id=*1"), ("POST", "passphrase"),
-        ("PUT", "hub"), ("POST", "plan"), ("POST", "queue"), ("POST", "queue/stop"), ("POST", "queue/dismiss"), ("POST", "basic"), ("POST", "admin-user"), ("PUT", "settings"), ("GET", "site"),
+        ("PUT", "hub"), ("POST", "plan"), ("POST", "queue"), ("POST", "queue/stop"), ("POST", "queue/dismiss"), ("POST", "basic"), ("POST", "admin-user"), ("POST", "replace-admin"), ("PUT", "settings"), ("GET", "site"),
         ("POST", "site"), ("POST", "site/order"), ("GET", "users"), ("POST", "users/add"), ("POST", "users/change"), ("POST", "users/remove"), ("POST", "about/check"),
         ("POST", "about/update"), ("GET", "unknown"),
     ] {
@@ -333,6 +333,26 @@ fn updates_are_found_checked_and_handed_over() {
 }
 
 #[test]
+fn the_server_looks_for_updates_by_itself() {
+    let key = Ed25519KeyPair::from_seed_unchecked(&[7; 32]).unwrap();
+    assert_eq!(Limits::default().release_check, Duration::from_secs(3600));
+    for (version, dot) in [("99.0.0", json!("99.0.0")), ("0.4.0", Value::Null)] {
+        let p = page(&format!("by-itself-{version}"), |d| release(d, &github(Some((version, vec![1], vec![2]))), &key));
+        let owner = p.login("owner", PASSWORD).unwrap();
+        assert_eq!(p.api(&owner, "GET", "updates", Value::Null).1["program"], Value::Null);
+        App::watch(&p.app);
+        for _ in 0..100 {
+            if p.api(&owner, "GET", "about", Value::Null).1["update"]["checked"].is_u64() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        assert!(p.api(&owner, "GET", "about", Value::Null).1["update"]["checked"].is_u64(), "asked without a click");
+        assert_eq!(p.api(&owner, "GET", "updates", Value::Null).1["program"], dot);
+    }
+}
+
+#[test]
 fn no_release_an_old_one_and_other_installations() {
     let key = Ed25519KeyPair::from_seed_unchecked(&[7; 32]).unwrap();
     let p = page("none", |d| release(d, &github(None), &key));
@@ -430,7 +450,7 @@ fn users_see_only_their_routers() {
         ("POST", "rows/pool/add", json!({"device": "db", "values": {}})), ("PUT", "devices/db", json!({})), ("DELETE", "devices/db", Value::Null),
         ("POST", "devices/db/power", json!({"action": "restart"})), ("POST", "rows/file/remove", json!({"device": "db"})),
         ("POST", "devices/db/secure", Value::Null), ("POST", "backup", json!({"device": "db", "kind": "rsc"})), ("POST", "updates/check", json!({"device": "db"})),
-        ("POST", "plan", json!({"devices": ["da", "db"]})), ("POST", "basic", json!({"device": "db"})), ("POST", "admin-user", json!({"device": "db", "user": "x", "password": "aB3$aaaaaaaa"})), ("GET", "download?device=db&id=*1", Value::Null),
+        ("POST", "plan", json!({"devices": ["da", "db"]})), ("POST", "basic", json!({"device": "db"})), ("POST", "admin-user", json!({"device": "db", "user": "x", "password": "aB3$aaaaaaaa"})), ("POST", "replace-admin", json!({"device": "db", "user": "x", "password": "aB3$aaaaaaaa"})), ("GET", "download?device=db&id=*1", Value::Null),
         // Only with the webpage settings:
         ("GET", "users", Value::Null), ("POST", "users/add", json!({})), ("GET", "site", Value::Null), ("POST", "export", json!({})), ("POST", "import", json!({})),
         ("GET", "os", Value::Null), ("POST", "os", json!({"command": "update"})), ("PUT", "hub", json!({"hub": "none"})), ("PUT", "settings", json!({"log_lines": 1000})),

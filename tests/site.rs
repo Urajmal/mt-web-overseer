@@ -2,7 +2,7 @@
 //! The simulation checks every signature and nonce, really asks the check port, and signs the key of the request.
 #![allow(deprecated)]
 use base64::{prelude::BASE64_URL_SAFE_NO_PAD as B64, Engine};
-use mt_web::config::{Acme, Config, Limits};
+use mt_web::config::{Acme, Config, Limits, Release};
 use mt_web::{api::App, auth, client::fingerprint, server, site, tls};
 use ring::signature::{UnparsedPublicKey, ECDSA_P256_SHA256_FIXED};
 use rustls::pki_types::{pem::PemObject, CertificateDer};
@@ -330,7 +330,7 @@ impl Web {
         let port = listener.local_addr().unwrap().port();
         let limits = Limits { acme_poll: Duration::from_millis(20), dns_wait: Duration::from_millis(50), ..limits };
         let acme = Acme { live: format!("{base}/dir"), staging: format!("{base}/dir"), cloudflare: format!("{base}/cf") };
-        let config = Config { port, listen: [127, 0, 0, 1].into(), data: dir.clone(), limits, newest: String::new(), acme, ..Config::default() };
+        let config = Config { port, listen: [127, 0, 0, 1].into(), data: dir.clone(), limits, newest: String::new(), acme, release: Release { latest: String::new(), ..Release::default() }, ..Config::default() };
         let (server, base_print) = tls::load(&config).unwrap();
         auth::set_login(&dir, "keeper", "page-Secret-0815").unwrap();
         let app = Arc::new(App::new(&config, false).unwrap());

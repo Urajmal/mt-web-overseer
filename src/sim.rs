@@ -36,6 +36,8 @@ pub struct Sim {
     pub late: Mutex<Option<(String, Duration)>>,
     /// Version 6 with the separate `ntp` package, which takes only IP addresses.
     pub ntp_package: AtomicBool,
+    /// How many more requests (REST) or logins (API) other users than `USER` may make. Then they are refused.
+    pub others: AtomicUsize,
     /// Closes every connection without an answer, like a router that went away.
     pub off: AtomicBool,
     /// Menus the router user may not use.
@@ -163,6 +165,7 @@ impl Sim {
             old_login: AtomicBool::new(false),
             late: Mutex::new(None),
             ntp_package: AtomicBool::new(false),
+            others: AtomicUsize::new(usize::MAX),
             off: AtomicBool::new(false),
             forbidden: Mutex::default(),
             menus: Mutex::new(menus),
@@ -252,6 +255,15 @@ impl Sim {
         self.signed.lock().unwrap().insert("mt-overseer-https".into(), certificate().0);
     }
 
+    /// Whether a user of the router logs in with the right password.
+    // The new name of `fetch_update` is not in Rust 1.85.
+    #[allow(deprecated)]
+    fn lets_in(&self, user: &str, right: impl Fn(&str) -> bool) -> bool {
+        let menus = self.menus.lock().unwrap();
+        let known = menus["user"].as_array().into_iter().flatten().any(|u| u["name"] == user && u["disabled"] != "true" && u["password"].as_str().is_some_and(&right));
+        known && (user == USER || self.others.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1)).is_ok())
+    }
+
     fn wait_if_late(&self, path: &str) {
         let late = self.late.lock().unwrap().take_if(|(p, _)| path.contains(p.as_str()));
         if let Some((_, time)) = late {
@@ -266,8 +278,10 @@ impl Sim {
         if self.v6 {
             return Response::new(404, "text/html", "<html>404 Not Found</html>");
         }
-        let want = format!("Basic {}", BASE64_STANDARD.encode(format!("{USER}:{PASSWORD}")));
-        if req.header("authorization") != Some(&want) {
+        let given = req.header("authorization").and_then(|a| BASE64_STANDARD.decode(a.strip_prefix("Basic ")?).ok());
+        let given = given.and_then(|b| String::from_utf8(b).ok()).unwrap_or_default();
+        let (user, password) = given.split_once(':').unwrap_or_default();
+        if !self.lets_in(user, |p| p == password) {
             return Response::json(401, &json!({"error": 401, "message": "Unauthorized"}));
         }
         let body = match req.body.is_empty() {
@@ -312,8 +326,8 @@ impl Sim {
                     continue;
                 }
                 let bytes = (0..16).map(|i| u8::from_str_radix(&CHALLENGE[i * 2..i * 2 + 2], 16).unwrap()).collect::<Vec<_>>();
-                let sum = format!("00{:x}", md5::compute([&[0], PASSWORD.as_bytes(), &bytes].concat()));
-                known = get("name") == USER && if old { get("response") == sum } else { get("password") == PASSWORD };
+                let sum = |p: &str| format!("00{:x}", md5::compute([&[0], p.as_bytes(), &bytes].concat()));
+                known = self.lets_in(get("name"), |p| if old { get("response") == sum(p) } else { get("password") == p });
                 if known {
                     self.logins.fetch_add(1, Ordering::SeqCst);
                 } else {
@@ -475,11 +489,16 @@ impl Sim {
                 let id = self.next_id.fetch_add(1, Ordering::SeqCst);
                 row.insert(".id".into(), format!("*{id:X}").into());
                 row.extend(body);
+                let before = row.shift_remove("place-before");
+                let at = match &before {
+                    Some(id) => rows.iter().position(|r| r[".id"] == *id && r["dynamic"] != "true").ok_or((400, "no such item (place-before)".to_string()))?,
+                    None => rows.len(),
+                };
                 valid(path, &row)?;
                 for (k, v) in defaults(path).into_iter().filter(|(k, _)| !(self.v6 && path == "tool/netwatch" && *k == "type")) {
                     row.entry(k).or_insert(v.into());
                 }
-                rows.push(row.clone().into());
+                rows.insert(at, row.clone().into());
                 Ok(row.into())
             }
             "PATCH" => {
@@ -1138,6 +1157,12 @@ fn seed(branch: bool) -> (HashMap<String, Value>, HashMap<String, Vec<u8>>) {
         ]);
     }
 
+    // Rows with ids of their own, so that the ids above stay as they are.
+    m.insert("interface/list/member".into(), json!([{".id": "*E1", "list": "WAN", "interface": uplink, "disabled": "false", "dynamic": "false"},
+        {".id": "*E2", "list": "LAN", "interface": "bridge", "disabled": "false", "dynamic": "false"}]));
+    m.get_mut("ip/service").and_then(Value::as_array_mut).unwrap().push(
+        json!({".id": "*E3", "name": "reverse-proxy", "port": "443", "certificate": "none", "disabled": "true", "dynamic": "false", "available-from": ""}));
+
     let one = [
         ("system/identity", json!({"name": if branch {"Branch"} else {"Office"}})),
         ("system/resource", json!({"version": "7.26 (stable)", "board-name": if branch {"hAP ax lite LTE6"} else {"RB5009UG+S+"},
@@ -1183,6 +1208,7 @@ pub fn use_wireless(m: &mut HashMap<String, Value>) {
 /// Turns the version 7 data into what version 6 has.
 fn as_version_6(m: &mut HashMap<String, Value>) {
     m.retain(|k, _| !k.starts_with("interface/wireguard"));
+    m.get_mut("ip/service").and_then(Value::as_array_mut).unwrap().retain(|s| s["name"] != "reverse-proxy");
     use_wireless(m);
     let resource = m.get_mut("system/resource").unwrap();
     resource["version"] = "6.49.18 (long-term)".into();

@@ -27,7 +27,9 @@ All pictures are from the demo, with simulated routers.
 | ![Users of the routers](docs/images/router-users.png) | ![Upload of a file](docs/images/upload.png) |
 | **Users:** the users, groups and logins of the routers themselves | **Files, Upload:** a file of your computer goes to a router and is compared |
 | ![New admin user on several routers](docs/images/push-admin.png) | ![Interfaces of all routers](docs/images/interfaces.png) |
-| **Push admin user:** one new user on several routers, with its own password on each | **Interfaces:** a table for each client |
+| **Push admin user:** one new user on several routers, with its own password on each | **Interfaces:** a table for each client, with a line between its locations |
+| ![New login of this page on a router](docs/images/replace-admin.png) | |
+| **Replace admin user:** a new login on a router, tested before the page uses it | |
 | ![Devices registered over WiFi](docs/images/registered.png) | |
 | **WiFi and LTE, Registered devices:** who is connected over WiFi, a table for each router | |
 
@@ -37,8 +39,8 @@ Each [release on GitHub](https://github.com/Urajmal/mt-web-overseer/releases/lat
 
 | File | What it is |
 |---|---|
-| `mt-web_0.15.0-1_amd64.deb` | The Ubuntu package (amd64) |
-| `mt-web_0.15.0-1_amd64.deb.sig` | Its signature. Updates from the page install only signed packages |
+| `mt-web_0.16.0-1_amd64.deb` | The Ubuntu package (amd64) |
+| `mt-web_0.16.0-1_amd64.deb.sig` | Its signature. Updates from the page install only signed packages |
 | `SHA256SUMS` | Checksums of all files: `sha256sum -c --ignore-missing SHA256SUMS` checks the ones you downloaded |
 | `MikroTik-Web-Overseer-Manual.pdf` | All manuals below in one PDF |
 | `MikroTik-Web-Overseer.nfo` | One page: what it does, install, first steps |
@@ -50,10 +52,10 @@ What changed in each version: [CHANGELOG.md](CHANGELOG.md).
 
 ### With the package (easiest)
 
-`dist/` holds the package `mt-web_0.15.0-1_amd64.deb` and seven manuals. Copy the package to the server and run:
+`dist/` holds the package `mt-web_0.16.0-1_amd64.deb` and seven manuals. Copy the package to the server and run:
 
 ```
-sudo apt install ./mt-web_0.15.0-1_amd64.deb
+sudo apt install ./mt-web_0.16.0-1_amd64.deb
 sudo -u mt-web mt-web set-login
 sudo systemctl restart mt-web
 ```
@@ -247,6 +249,9 @@ Backups hold passwords and keys. The program never deletes them by itself, so lo
 - **Filters:** client, device type (Router, Access point, Switch) and device, on every page about routers. Devices with the same name are one entry, for example `L009UiGS-2HaxD (2)`, and it shows all of them. The type is set in **Device settings**.
 - **Location and clients:** the tables that show several routers have the columns **Client**, **Location** and **Device**. Every client has a table of its own, with its own heading line. The search of a table also finds a location. Where routers are ticked or chosen, they are written as name - location - client.
 - **Registered devices:** this tab of **WiFi and LTE** shows the devices that are connected over WiFi now, like `/interface/wifi/registration-table print`: interface, SSID, MAC address, signal, band, authentication, uptime, rates and traffic. Every router has a table of its own, with its name above it, also when nobody is connected. Routers without WiFi are left out. The older `wireless` package and RouterOS 6 work too, and show the last IP address in addition. Sent and Received are seen from the router. The list is refreshed every 20 seconds and only shown: nothing can be changed there.
+- **Locations of a client:** a thin line separates the routers of different locations in the tables of **Interfaces**, **WiFi and LTE**, **Addresses**, **Bridge**, **VLANs**, **Routes**, **Address lists**, **WireGuard**, **Scripts & Scheduler**, **Users** and **Files**.
+- **DNS of Arnes:** the Edit window of a card on the tab **DNS** has the button **Apply Arnes DNS Servers**. It fills in 193.2.1.66 and 193.2.1.72 in place of the servers in the boxes. More can be added with **Add another**, and nothing is sent before **Review change**.
+- **New version of this program:** the server asks GitHub every hour. A red dot next to **About and updates** shows that there is one, to users with **Webpage settings**.
 - **Needs update:** this button on **Updates and backups** shows only the routers with a RouterOS or firmware update. Click it again to see all. Routers that it hides are not checked or updated, also when they are ticked.
 - **The chosen router** stands next to the name of every section, with its client and location.
 - **Menu:** **Fold the menu** at its bottom leaves only the icons, and **Unfold the menu** opens it again. It slides, unless the computer is set to show less motion. The browser remembers the choice.
@@ -257,12 +262,21 @@ Backups hold passwords and keys. The program never deletes them by itself, so lo
 - **Users of the routers:** the section **Users** shows and changes the users and groups of the routers (System > Users), and who is logged in. This is not **Webpage users**, which are the logins of this page.
   - Passwords are never shown and never written to the log. A user can be added, changed, disabled and removed. Who is logged in already stays logged in: end the login under **Active Users**.
   - The user that this page logs in with cannot be disabled, removed or given another name, password, group or address, and its group keeps its name and rights. Otherwise this page would lock itself out. Change them in WinBox, then in **Device settings**.
-  - **Push admin user** makes one new user of the group full on all ticked routers. Every router gets its own password, made in your browser: 12 to 30 characters of a-z, A-Z, 0-9 and `$%#!?_-`, with at least one of each kind. The list with the passwords is shown once, after the push: copy it before you leave the page, because the passwords are not saved anywhere. A router that already has a user with this name is skipped.
+  - **Push admin user** makes one new user of the group full on all ticked routers. Every router gets its own password, made in your browser: 12 to 30 characters, set with a slider, of a-z, A-Z, 0-9 and `$%#!?_-`, with at least one of each kind. The list with the passwords is shown once, after the push: copy it before you leave the page, because the passwords are not saved anywhere. A router that already has a user with this name is skipped.
+  - **Replace admin user** gives this page a new login on a router, in place of `admin` or any other user. **This can lock you out, so have another way in, such as WinBox, and begin with one router.** For each ticked router, one after the other:
+    1. The new user is made with the group full and its own password. It gets the address limit of the old one. The username must be new on the router, and not `admin`.
+    2. The page logs in with it, reads the router and changes something: the comment of the new user. If that fails, the new user is removed again and the page keeps its old login.
+    3. Only then the username and password in **Device settings** are changed, and the page logs in once more. If this fails, the old settings are put back.
+    4. The password is shown once. Save it at once. After the first problem, the routers that are left are not touched.
+
+    The old user is never changed. Log in with the new one in WinBox first, then disable the old one under **Create & Edit Users**.
   - RouterOS cannot disable a group, and it keeps its own groups full, write and read.
-- **Basic settings:** tick the routers first. The tables then show what these routers have now. The square buttons say what they do when you point at them: the tick is **Enable**, the cross **Disable**, the arrow up **Push**, and the round arrow **Reset drift**. **Enable** and **Disable** (IP services, Cloud, RoMON, TCP SynCookies, LEDs) run at once and without a question; the table at the bottom shows the result for each router. **Push** and **Push all** (NTP client, Logging, SI address list) ask first, and so does Identity.
+- **Basic settings:** tick the routers first. The tables then show what these routers have now. The square buttons say what they do when you point at them: the tick is **Enable**, the cross **Disable**, the arrow up **Push**, and the round arrow **Reset drift**. **Enable** and **Disable** (IP services, Cloud, RoMON, TCP SynCookies, LEDs) run at once and without a question; the table at the bottom shows the result for each router. **Push** and **Push all** (NTP client, Logging, Block DNS, SI address list) ask first, and so does Identity.
   - **Identity** has one line for each ticked router, with its name now and a box for a new one (System > Identity). The name of the router in this page's own list is separate: change that in **Device settings**.
   - **LEDs:** Disable sets `all-leds-off=immediate`, Enable sets `all-leds-off=never`. A router without this setting shows "Not available". Some models keep a few LEDs on.
   - The service that this page uses on a router is never turned off. `api-ssl` and `www-ssl` get a certificate when they have none. For the ticked routers the page reads which services are on and shows a green **On**, a red **Off**, or for example `On: 1 of 2` when the routers differ. Every line has both buttons, and only one that changes something is highlighted and can be clicked; both, when the routers differ or one does not answer. A service that is turned on keeps its address limit, and the result says so when there is none: then limit it in the firewall or under IP > Services.
+  - **reverse-proxy** exists only on newer versions of RouterOS 7; elsewhere the page shows "Not available". It uses port 443, the same as `www-ssl`. A service is not turned on while another one that is on has the same port, because only one of them would answer.
+  - **Block DNS from the internet** adds two firewall rules, for UDP and for TCP: `/ip/firewall/filter add chain=input action=drop protocol=udp in-interface-list=WAN dst-port=53`, and the same with `protocol=tcp`. They go above all other input rules, because an accept rule before them would win. Rules that are there already are not added again, and a disabled one is turned on. If the interface list `WAN` is empty or missing, nothing is changed. The state is **On** only when both rules are there. It is not part of **Push all**.
   - **Cloud, Enable** sets `ddns-enabled=yes`, the update interval from the box (5m) and `update-time=yes`, then runs Force Update. **Disable** sets `ddns-enabled=auto` (`no` on versions before 7.17) and removes the interval. It is refused for a router that this page reaches by its Cloud address.
   - **SI address list:** the script can be edited before it is pushed. The text is kept for the next time only when a user with **Webpage settings** pushed it. **Original** puts the original one back.
 - **Resources** shows System > Resources of every router. **DHCP client** (a tab of **DHCP, DNS & Routes**) only shows data; change it in WinBox.

@@ -327,16 +327,18 @@ function control(f, value) {
       items.append(line);
       if (focus) input.focus();
     };
-    value.split(',').filter(Boolean).forEach((v) => add(v));
-    if (!value) add('');
+    const fill = (values) => { items.replaceChildren(); (values.length ? values : ['']).forEach((v) => add(v)); };
+    fill(value.split(',').filter(Boolean));
     const el = h('div', { class: 'field wide', role: 'group', 'aria-label': f.label },
       h('span', { class: 'label' }, f.label, f.required && h('span', { class: 'muted' }, ' *')), items, options,
       h('div', null, button('Add another', 'plus', () => add('', true), 'small')), help);
-    return { el, read: () => [...items.querySelectorAll('input')].map((i) => i.value.trim()).filter(Boolean).join(','), suggest };
+    return { el, read: () => [...items.querySelectorAll('input')].map((i) => i.value.trim()).filter(Boolean).join(','), suggest, fill };
   }
   const input = h('input', { id, value, list: options.id, autocomplete: 'off', spellcheck: false });
   return { el: h('div', { class: 'field' }, name, input, options, help), read: () => input.value.trim(), suggest };
 }
+
+const ARNES_DNS = ['193.2.1.66', '193.2.1.72'];
 
 /** Add form when `row` is missing, otherwise edit form. */
 function openForm(t, device, row) {
@@ -367,6 +369,11 @@ function openForm(t, device, row) {
     if (missing.length) body.append(banner('note', `Not available on RouterOS 6: ${missing.map((f) => f.label).join(', ')}.`));
     if (!row && t.note) body.append(banner('note', t.note));
     body.append(h('div', { class: 'fields' }, controls.map(([, c]) => c.el)));
+    if (t.key === 'dns') {
+      // Only fills the boxes. Own servers can still be added or changed, and nothing is sent before the review.
+      const servers = controls.find(([f]) => f.name === 'servers')[1];
+      servers.el.append(h('div', { class: 'line', id: 'arnes' }, button('Apply Arnes DNS Servers', 'check', () => servers.fill(ARNES_DNS), 'small'), h('small', null, ARNES_DNS.join(', then '))));
+    }
     const shown = new Set([...t.fields.map((f) => f.name), ...t.columns, ...Object.keys(t.fixed ?? {}), '.id', 'disabled', 'dynamic', 'bytes', 'packets']);
     const other = row && Object.entries(row).filter(([k, v]) => !shown.has(k) && v !== '' && v !== 'false');
     if (other?.length) {
@@ -542,12 +549,21 @@ function tableView(t, results) {
     const rows = own.length ? own.map((l) => l.tr) : h('tr', null, h('td', { class: 'empty', colSpan: 30 }, t.none));
     return { own, name: fullName(deviceOf(device)).toLowerCase(), el: h('section', { class: 'device-table' }, several && h('h2', null, fullName(deviceOf(device)), ' ', badge(own.length)), table(rows, colsOf(device))) };
   };
-  const tables = t.each ? good.map(ofDevice) : perClient(lines, (l) => l.client).map((own) => ({ own, el: table(own.map((l) => l.tr)) }));
+  // The routers of one location are next to each other, with a thin line before the next location.
+  const byPlace = (own) => (t.places ? perClient(own, (l) => place(l.device)).flat() : own);
+  const tables = t.each ? good.map(ofDevice) : perClient(lines, (l) => l.client).map(byPlace).map((own) => ({ own, el: table(own.map((l) => l.tr)) }));
   const empty = table(noneRow);
   const apply = () => {
     let left = 0;
     for (const { own, name, el } of tables) {
-      for (const { tr, text } of own) tr.hidden = !text.includes(state.filter.toLowerCase());
+      let before;
+      for (const { tr, text, device } of own) {
+        tr.hidden = !text.includes(state.filter.toLowerCase());
+        if (tr.hidden || !t.places || !merged) continue;
+        // Between the lines that are seen, so that a search never leaves a line at the top or two together.
+        tr.classList.toggle('new-place', before !== undefined && before !== place(device));
+        before = place(device);
+      }
       // A router without entries is found by its name.
       const seen = own.length ? own.filter((l) => !l.tr.hidden).length : Number(name?.includes(state.filter.toLowerCase()) ?? false);
       el.hidden = !seen;
@@ -1360,7 +1376,7 @@ async function updatesView(view, mine) {
   const listed = () => devices.filter((d) => !state.needs || waits(d));
   const needsCount = h('span', { class: 'n' });
   const needs = h('button', { type: 'button', class: 'btn small answers-update', onclick: () => { state.needs = !state.needs; paintNeeds(); } }, h('i', { class: 'dot' }), 'Needs update', needsCount);
-  const allCurrent = h('tr', null, h('td', { class: 'empty', colSpan: 5 }, 'No router here needs an update'));
+  const allCurrent = h('tr', null, h('td', { class: 'empty', colSpan: 6 }, 'No router here needs an update'));
   function paintNeeds() {
     const on = new Set(listed());
     for (const d of devices) for (const tr of parts.get(d.id).lines) tr.hidden = !on.has(d);
@@ -1424,11 +1440,11 @@ async function updatesView(view, mine) {
     };
     p.lines = [h('tr', null, h('td', { class: 'tight' }, h('label', { class: 'tick' }, h('input', { type: 'checkbox', 'aria-label': d.name, checked: state.picked.has(d.id), onchange: (e) => { state.picked[e.target.checked ? 'add' : 'delete'](d.id); onTick(); } }),
         h('span', null, h('strong', null, clientName(d)), h('div', null, d.name)))),
-      p.version, h('td', { class: 'tight' }, h('div', { class: 'row-buttons' }, p.check, state.full && [p.install, p.firmware])),
+      h('td', { class: 'place' }, d.location), p.version, h('td', { class: 'tight' }, h('div', { class: 'row-buttons' }, p.check, state.full && [p.install, p.firmware])),
       h('td', { class: 'tight' }, age.get(d.id)),
       h('td', { class: 'tight' }, state.full && h('div', { class: 'row-buttons' }, button('RSC', 'get', (e) => save(e.currentTarget, ['rsc']), 'small'), button('BACKUP', 'get', (e) => save(e.currentTarget, ['backup']), 'small'),
         button('Both', null, (e) => save(e.currentTarget, ['backup', 'rsc']), 'small')))),
-      h('tr', { class: 'said' }, h('td', { class: 'wide', colSpan: 5 }, note))];
+      h('tr', { class: 'said' }, h('td', { class: 'wide', colSpan: 6 }, note))];
     return p.lines;
   };
   const rows = devices.map(row);
@@ -1437,15 +1453,15 @@ async function updatesView(view, mine) {
     queue,
     h('div', { class: 'bar' }, h('span', { class: 'muted' }, state.full ? 'Tick routers to update several, one after another.' : 'Tick routers to check only these.'), h('div', { class: 'grow' }), h('div', { class: 'segmented answers' }, needs), tickAll('#routers input[type=checkbox]'), checkAll, state.full ? updateAll : ''),
     h('p', { class: 'muted' }, 'RSC is a readable export of the settings. BACKUP is a full copy for the same router. Both stay on the router, and from RouterOS 7.13 on they are also copied to this server.'),
-    h('div', { class: 'card scroll' }, h('table', { id: 'routers' }, h('thead', null, h('tr', null, ['Device', 'Updates', '', 'Last backup here', ''].map((x) => h('th', null, x)))),
-      h('tbody', null, rows.length ? [rows, allCurrent] : h('tr', null, h('td', { class: 'empty', colSpan: 5 }, state.devices.length ? 'No routers in this choice of filters' : 'No routers yet. Add them on the Overview'))))), files);
+    h('div', { class: 'card scroll' }, h('table', { id: 'routers' }, h('thead', null, h('tr', null, ['Device', 'Location', 'Updates', '', 'Last backup here', ''].map((x) => h('th', null, x)))),
+      h('tbody', null, rows.length ? [rows, allCurrent] : h('tr', null, h('td', { class: 'empty', colSpan: 6 }, state.devices.length ? 'No routers in this choice of filters' : 'No routers yet. Add them on the Overview'))))), files);
   await Promise.all([loadUpdates(), loadFiles()]);
   repeat(2000, loadUpdates);
 }
 
 /** One tab bar for a section. `list` has the tables, and `t` is the open one. */
 const tabBar = (sec, list, t) => list.length > 1 && h('div', null, h('div', { class: 'tabs', role: 'tablist' }, list.map((x) =>
-  h('button', { type: 'button', role: 'tab', 'aria-selected': String(x === t), onclick: () => { state.tab[sec.key] = x.key; state.filter = ''; render(); } }, x.title))));
+  h('button', { type: 'button', role: 'tab', class: x.risky ? 'risky' : null, 'aria-selected': String(x === t), onclick: () => { state.tab[sec.key] = x.key; state.filter = ''; render(); } }, x.title))));
 
 // ---- upload ----
 
@@ -1528,6 +1544,7 @@ const noRouters = () => h('div', { class: 'card empty-state' }, h('h2', null, st
 // ---- push of an admin user ----
 
 const ADMIN_TAB = { key: 'push-admin', title: 'Push admin user' };
+const REPLACE_TAB = { key: 'replace-admin', title: 'Replace admin user', risky: true };
 /** As in src/api.rs: every password has at least one character of each kind. */
 const PASSWORD_KINDS = ['abcdefghijklmnopqrstuvwxyz', 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', '0123456789', '$%#!?_-'];
 const [PASSWORD_MIN, PASSWORD_MAX] = [12, 30];
@@ -1550,16 +1567,24 @@ function makePassword(length) {
   return out.join('');
 }
 
-/** The tab Push admin user of Users: one new user of the group full on every ticked router, each with its own password. */
-function adminView(tabs) {
+/** The tab Push admin user of Users: one new user of the group full on every ticked router, each with its own password.
+ *  With `replace` it is the tab Replace admin user: the new user also becomes the login of this page in the device settings. */
+function adminView(tabs, replace = false) {
   const devices = byClient(inView());
   if (!devices.length) return [tabs, noRouters()];
-  const picked = () => devices.filter((d) => chosen() === d.id || state.picked.has(d.id));
+  // Replacing never starts with ticks from another page.
+  const ticks = replace ? new Set() : state.picked;
+  const picked = () => devices.filter((d) => chosen() === d.id || ticks.has(d.id));
+  const verb = replace ? 'Replace login' : 'Create user';
   const name = h('input', { id: 'admin-name', autocomplete: 'off', spellcheck: false, maxLength: 64, oninput: () => paint() });
-  const length = h('input', { id: 'admin-length', type: 'number', min: PASSWORD_MIN, max: PASSWORD_MAX, step: 1, value: 16, oninput: () => paint() });
+  const size = h('output', { htmlFor: 'admin-length' });
+  const length = h('input', { id: 'admin-length', type: 'range', min: PASSWORD_MIN, max: PASSWORD_MAX, step: 1, value: 16, oninput: () => paint() });
+  // The browser moves a value into the range only when the limits are set first.
+  length.value = 16;
   const problem = h('p', { class: 'muted', id: 'admin-problem' });
   const count = h('strong');
-  const go = button('Create user', 'send', () => ask(), 'primary');
+  const go = button(verb, 'send', () => ask(), replace ? 'danger' : 'primary');
+  let working = false;
   // The passwords are only here, on this page. Every push adds its own block at the top, with a table for each client.
   const results = h('div', { id: 'admin-results' });
   const made = [];
@@ -1568,25 +1593,29 @@ function adminView(tabs) {
   };
   const box = h('section', { class: 'card part', hidden: true }, h('div', { class: 'bar' }, h('h2', null, 'Passwords'), h('div', { class: 'grow' }),
     button('Copy list', 'copy', () => copy(made.map((x) => [x.d.name, x.d.location, clientName(x.d), x.d.host, x.user, x.password].join('\t')).join('\n'), 'List copied'))),
-  banner('warn', h('strong', null, 'Copy these passwords now. '), 'They are shown only here and are not saved anywhere. They are gone when you leave or reload this page.'),
+  banner('warn', h('strong', null, 'Copy these passwords now. '), replace ? 'This page keeps them only for its own login and never shows them again. They are gone from here when you leave or reload this page.' : 'They are shown only here and are not saved anywhere. They are gone when you leave or reload this page.'),
   results);
 
   const wrong = () => {
-    const n = Number(length.value);
-    if (!name.value.trim()) return 'Enter a username';
-    if (!/^[A-Za-z0-9][A-Za-z0-9._@*-]*$/.test(name.value.trim())) return 'The username starts with a letter or digit, and may have letters, digits and . _ @ * -';
-    if (!Number.isInteger(n) || n < PASSWORD_MIN || n > PASSWORD_MAX) return `The password length must be ${PASSWORD_MIN} to ${PASSWORD_MAX}`;
+    const user = name.value.trim();
+    if (!user) return 'Enter a username';
+    if (!/^[A-Za-z0-9][A-Za-z0-9._@*-]*$/.test(user)) return 'The username starts with a letter or digit, and may have letters, digits and . _ @ * -';
+    if (replace && user.toLowerCase() === 'admin') return 'Choose a completely different username, not admin';
+    const now = replace && picked().find((d) => d.user?.toLowerCase() === user.toLowerCase());
+    if (now) return `${now.name} already uses the login ${user}. Choose a different username`;
     return picked().length ? '' : 'Tick at least one router';
   };
   function paint() {
     const n = picked().length;
     count.textContent = `${n} ticked`;
+    size.textContent = `${length.value} characters`;
     problem.textContent = wrong();
-    go.disabled = !!wrong();
-    go.lastChild.textContent = n ? `Create user on ${n} router${n === 1 ? '' : 's'}` : 'Create user';
+    go.disabled = working || !!wrong();
+    go.lastChild.textContent = n ? `${verb} on ${n} router${n === 1 ? '' : 's'}` : verb;
   }
   function ask() {
     const [list, user, size] = [picked(), name.value.trim(), Number(length.value)];
+    if (replace) return askReplace(list, user, size);
     dialog(`Create ${user} on ${list.length} router${list.length === 1 ? '' : 's'}?`, (body, foot, close) => {
       body.append(h('p', null, 'A new user ', h('strong', null, user), ' of the group ', h('strong', null, 'full'), `, with its own password of ${size} characters on each of these routers:`),
         h('ul', null, list.map((d) => h('li', null, fullName(d)))),
@@ -1594,7 +1623,20 @@ function adminView(tabs) {
       foot.append(button('Cancel', null, close), button('Create user', 'check', () => { close(); push(list, user, size); }, 'primary'));
     });
   }
+  function askReplace(list, user, size) {
+    dialog(`Replace the login on ${list.length} router${list.length === 1 ? '' : 's'}?`, (body, foot, close) => {
+      const sure = h('input', { type: 'checkbox', id: 'replace-sure', onchange: () => { yes.disabled = !sure.checked; } });
+      const yes = button('Replace login', 'check', () => { close(); push(list, user, size); }, 'danger');
+      yes.disabled = true;
+      body.append(h('p', null, 'This page will log in as ', h('strong', null, user), `, with a new password of ${size} characters for each router, instead of:`),
+        h('ul', null, list.map((d) => h('li', null, fullName(d), d.user && h('span', { class: 'muted' }, `, now ${d.user}`)))),
+        banner('', h('strong', null, 'This can lock you out. '), 'Stay on this page until every router has a result, and save the new passwords at once.'),
+        h('label', { class: 'tick' }, sure, 'I have another way into these routers, such as WinBox, and I will save the new passwords'));
+      foot.append(button('Cancel', null, close), yes);
+    });
+  }
   async function push(list, user, size) {
+    working = true;
     box.hidden = false;
     const jobs = list.map((d) => {
       const password = makePassword(size);
@@ -1615,6 +1657,30 @@ function adminView(tabs) {
       h('tbody', null, own.map((j) => j.tr)))))));
     box.scrollIntoView({ block: 'nearest' });
     go.disabled = true;
+    if (replace) {
+      // One router after the other. After the first problem the rest stays as it is.
+      let stop = false;
+      for (const { d, password, said, show } of jobs) {
+        if (stop) {
+          said.replaceChildren(badge('not started'), ' Nothing was changed, because of the problem before');
+          continue;
+        }
+        said.textContent = 'Creating the user and testing the login…';
+        try {
+          const v = await api('POST', 'replace-admin', { device: d.id, user, password });
+          show();
+          said.replaceChildren(badge('login works', 'good', 'check'), ` ${v.text}`);
+        } catch (e) {
+          stop = true;
+          const unsure = !e.kind || e.keep || ['unknown', 'local'].includes(e.kind);
+          if (unsure) show();
+          said.replaceChildren(badge(unsure ? 'unknown' : 'failed', 'bad', 'close'), ` ${[e.error ?? String(e), e.hint].filter(Boolean).join('. ')}`);
+        }
+      }
+      working = false;
+      await refreshDevices();
+      return paint();
+    }
     await Promise.all(jobs.map(async ({ d, password, said, show }) => {
       try {
         const v = await api('POST', 'admin-user', { device: d.id, user, password });
@@ -1628,19 +1694,26 @@ function adminView(tabs) {
         said.replaceChildren(badge(unsure ? 'unknown' : 'failed', 'bad', 'close'), ` ${[e.error ?? String(e), e.hint].filter(Boolean).join('. ')}`);
       }
     }));
+    working = false;
     paint();
   }
 
   const boxes = devices.map((d) => h('label', { class: 'tick' }, h('input', { type: 'checkbox', checked: picked().includes(d), disabled: chosen() === d.id,
-    onchange: (e) => { state.picked[e.target.checked ? 'add' : 'delete'](d.id); paint(); } }), routerName(d)));
-  const field = (text, el, help) => h('div', { class: 'field' }, h('label', { htmlFor: el.id }, text), el, h('small', null, help));
+    onchange: (e) => { ticks[e.target.checked ? 'add' : 'delete'](d.id); paint(); } }), routerName(d)));
+  const field = (text, el, help) => h('div', { class: 'field' }, h('label', { htmlFor: el === name ? el.id : length.id }, text), el, h('small', null, help));
   paint();
-  return [tabs,
-    h('section', { class: 'card part' }, h('div', { class: 'bar' }, h('h2', null, 'Push to'), h('span', { class: 'muted' }, 'Tick the routers that get the user'), h('div', { class: 'grow' }), count, tickAll('#admin-to input')),
+  const danger = replace && h('section', { class: 'card part replace-warning' }, h('div', { class: 'bar' }, icon('alert'), h('h2', null, 'Be very careful: this can lock you out')),
+    h('p', null, 'This replaces the login that this page uses on a router, such as the default user admin, with a new administrator that has a completely different username and password. For each ticked router, one after the other:'),
+    h('ol', null, ['The new user is created, with the group full and a new password.', 'This page logs in with it and tests that it can read and change the router. If a test fails, the new user is removed again and nothing else changes.',
+      'Only then the username and password are changed in the device settings of this page.', 'The password is shown to you below, so that you can save it.'].map((x) => h('li', null, x))),
+    h('p', null, h('strong', null, 'The old user is not removed or disabled. '), 'It is your way back. First save the new password and log in with it in WinBox. After that, disable the old user yourself in the tab Create & Edit Users.'),
+    h('p', null, h('strong', null, 'Before you start: '), 'have another way into the router, such as WinBox. Begin with one router. Do not close or reload this page until the result is there. If you lose both passwords, only a reset of the router helps.'));
+  return [tabs, danger || '',
+    h('section', { class: 'card part' }, h('div', { class: 'bar' }, h('h2', null, replace ? 'Routers' : 'Push to'), h('span', { class: 'muted' }, replace ? 'Tick the routers that get a new login' : 'Tick the routers that get the user'), h('div', { class: 'grow' }), count, tickAll('#admin-to input')),
       h('div', { class: 'ticks', id: 'admin-to' }, boxes)),
-    h('section', { class: 'card part admin-user' }, h('h2', null, 'New user of the group full'),
-      h('div', { class: 'fields' }, field('Username', name, 'The same on all ticked routers'),
-        field('Password length', length, `${PASSWORD_MIN} to ${PASSWORD_MAX}. Every router gets its own password, made of a-z, A-Z, 0-9 and $%#!?_-`)),
+    h('section', { class: 'card part admin-user' }, h('h2', null, replace ? 'New administrator' : 'New user of the group full'),
+      h('div', { class: 'fields' }, field('Username', name, replace ? 'Completely different from the login of now, and not admin' : 'The same on all ticked routers'),
+        field('Password length', h('div', { class: 'slider', id: 'admin-slider' }, length, size), `${PASSWORD_MIN} to ${PASSWORD_MAX}. Every router gets its own password, made of a-z, A-Z, 0-9 and $%#!?_-`)),
       problem, h('div', { class: 'actions' }, go)),
     box];
 }
@@ -1648,7 +1721,7 @@ function adminView(tabs) {
 // ---- Basic settings ----
 
 // In pairs: each service next to its encrypted one, then the two terminals.
-const BASIC_SERVICES = ['api', 'api-ssl', 'www', 'www-ssl', 'telnet', 'ssh', 'ftp'];
+const BASIC_SERVICES = ['api', 'api-ssl', 'www', 'www-ssl', 'telnet', 'ssh', 'ftp', 'reverse-proxy'];
 /** The service that this page itself uses on a router. */
 const OWN_SERVICE = { https: 'www-ssl', http: 'www', 'api-ssl': 'api-ssl', api: 'api' };
 
@@ -1674,9 +1747,11 @@ async function basicView(view, mine) {
     ntp: () => `NTP client: on, with ${read().ntp.join(' and ')}`,
     drift: () => 'NTP client: reset the frequency drift',
     logging: () => `Logging: keep ${read().lines} lines in memory, with critical, info, error and warning`,
+    dns: () => 'Block DNS from the internet: drop UDP and TCP port 53 from the interface list WAN, above the other input rules',
     script: () => `SI address list: add or replace the script si_ipv4_update${edited() ? ' with your edited text' : ''}, and a job that runs it every 7 days at 03:00`,
   };
   const warns = {
+    dns: 'Devices in your own networks can still use the router as their DNS server. Anyone who asks it from the internet gets no answer any more.',
     script: 'The original script downloads the list from https://plitw.github.io/ros-country-ips/. It empties the old list first, so after a failed download the list stays empty. The job runs your text on the router every week.',
   };
   const missing = { ntp: () => !read().ntp.length, script: () => !source.value.trim() };
@@ -1795,11 +1870,13 @@ async function basicView(view, mine) {
   const ntpStatus = h('td');
   const ntpNow = h('p', { class: 'muted' });
   const logStatus = h('td');
+  const dnsStatus = h('td');
   const cloudName = h('td', { class: 'cloud-name' });
   painters.push((list) => {
     ntpStatus.replaceChildren(onOff(list, (v) => v.ntp && v.ntp.on).el);
     const servers = values(list, (v) => v.ntp?.servers);
     ntpNow.textContent = servers ? `Servers on the router now: ${servers.replaceAll(',', ', ')}` : 'Push also turns the NTP client on.';
+    dnsStatus.replaceChildren(onOff(list, (v) => v.dns).el);
     const lines = values(list, (v) => v.lines);
     logStatus.replaceChildren(!list.length ? blank() : lines ? badge(/^\d+$/.test(lines) ? `${lines} lines` : 'Different') : badge(list.some((d) => now.get(d.id) === null) ? '…' : 'Unknown'));
     logStatus.title = lines;
@@ -1865,7 +1942,7 @@ async function basicView(view, mine) {
     h('div', { class: 'blocks' },
       h('div', { class: 'column' },
         block('IP services', 'IP > Services', ['Name', 'Status', ['']], services,
-          h('p', { class: 'muted' }, 'The service this page uses on a router is never turned off. api-ssl and www-ssl get a certificate if they have none.')),
+          h('p', { class: 'muted' }, 'The service this page uses on a router is never turned off. api-ssl and www-ssl get a certificate if they have none. reverse-proxy uses port 443 like www-ssl, so only one of them can be on, unless you change a port.')),
         block('RoMON', 'Tools > RoMON', ['Name', 'Status', ['']], switchLine('RoMON', 'romon', (v) => v.romon, { cells: about('Reach routers through other routers with WinBox') })),
         block('TCP SynCookies', 'IP > Settings', ['Name', 'Status', ['']], switchLine('SynCookies', 'syncookies', (v) => v.syncookies, { title: 'TCP SynCookies', cells: about('Protect the router itself against SYN floods') }))),
       h('div', { class: 'column' },
@@ -1873,6 +1950,8 @@ async function basicView(view, mine) {
           h('tr', null, h('td', { class: 'name' }, 'NTP client'), ntpStatus, ntp.map((x) => h('td', null, x)), h('td', { class: 'do' }, h('div', null, push('Reset drift', ['drift'], 'restart'), push('Push NTP client', ['ntp'])))), ntpNow),
         block('Logging', 'System > Logging', ['Name', 'Status', 'Lines kept', ''],
           h('tr', null, h('td', { class: 'name' }, 'Memory log'), logStatus, h('td', null, kept), h('td'), h('td', { class: 'do' }, h('div', null, push('Push Logging', ['logging']))))),
+        block('Block DNS from the internet', 'IP > Firewall', ['Name', 'Status', ['']],
+          h('tr', null, h('td', { class: 'name' }, 'DNS from WAN'), dnsStatus, about('Drops port 53, UDP and TCP, from the interface list WAN'), h('td', { class: 'do' }, h('div', null, push('Push Block DNS', ['dns']))))),
         block('Cloud', 'IP > Cloud', ['Name', 'Status', 'Update interval', 'DNS name'], switchLine('Cloud DDNS', 'cloud', (v) => v.cloud && v.cloud.on, { title: 'Cloud', more: () => ({ interval: interval.value.trim() }), cells: [h('td', null, interval), cloudName] })),
         block('LEDs', 'System > LEDs', ['Name', 'Status', ['']], switchLine('All LEDs', 'leds', (v) => v.leds, { title: 'all LEDs', cells: about('Disable turns them off at once. Some models keep a few on') })),
         identityBlock)),
@@ -2475,8 +2554,8 @@ async function aboutView(view, mine) {
   ].filter(Boolean));
   show();
   if (!now.update) return;
-  // Looks once by itself, at most once a day.
-  if (!now.update['why-not'] && !now.update.step && Date.now() / 1000 - (now.update.checked ?? 0) > 86400) act(check, () => api('POST', 'about/check'));
+  // The server looks every hour. This is for a page that is opened before its first look.
+  if (!now.update['why-not'] && !now.update.step && Date.now() / 1000 - (now.update.checked ?? 0) > 3600) act(check, () => api('POST', 'about/check'));
   repeat(2000, async () => {
     if (!state.updating) return;
     const version = now.version;
@@ -2748,6 +2827,13 @@ function navCount(v) {
 
 function paintNavCount() {
   paintBroken();
+  // The red dot of "About and updates": a newer version of this program.
+  for (const el of document.querySelectorAll('#nav a .news')) {
+    const version = state.updates?.program;
+    el.hidden = !version;
+    el.title = version ? `Version ${version} is available` : '';
+    el.closest('a').setAttribute('aria-label', version ? `About and updates: version ${version} is available` : 'About and updates');
+  }
   const c = navCount(state.updates);
   for (const a of document.querySelectorAll('#nav a.pinned')) {
     const el = a.querySelector('.count');
@@ -2853,6 +2939,7 @@ async function render() {
   document.title = `${about ? `${about} - ` : ''}${sec.title} - MikroTik Web Overseer`;
   const navLink = (x) => h('a', { href: link(x.key, device), 'aria-current': x === sec ? 'page' : null, class: PINNED.includes(x.key) ? 'pinned' : null, 'data-key': x.key },
     icon(x.icon), h('span', { class: 'grow' }, x.title), PINNED.includes(x.key) && h('span', { class: 'count', hidden: true }),
+    x.key === 'about' && h('span', { class: 'news', hidden: true }),
     x.key === 'overview' && h('span', { class: 'count broken', hidden: true }));
   $('nav').replaceChildren(
     h('div', { class: 'pinned-group' }, pinnedSections().map(navLink)),
@@ -2891,11 +2978,11 @@ async function render() {
     if (sec.key === 'export') return await exportView(view, mine);
     if (sec.key === 'os') return await osView(view, mine);
     if (sec.key === 'log') return await logView(view, mine);
-    const more = state.full && { files: UPLOAD_TAB, 'router-users': ADMIN_TAB }[sec.key];
-    const list = more ? [...sec.tables, more] : sec.tables;
+    const more = state.full && { files: [UPLOAD_TAB], 'router-users': [ADMIN_TAB, REPLACE_TAB] }[sec.key];
+    const list = more ? [...sec.tables, ...more] : sec.tables;
     const t = list.find((x) => x.key === state.tab[sec.key]) ?? list[0];
     if (t === UPLOAD_TAB) return view.replaceChildren(...uploadView(tabBar(sec, list, t)));
-    if (t === ADMIN_TAB) return view.replaceChildren(...adminView(tabBar(sec, list, t)));
+    if (t === ADMIN_TAB || t === REPLACE_TAB) return view.replaceChildren(...adminView(tabBar(sec, list, t), t === REPLACE_TAB));
     const devices = byClient(inView());
     const answers = new Map();
     const paint = () => {

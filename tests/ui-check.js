@@ -439,6 +439,34 @@ check(location.hash === '#/dhcp' && document.querySelector('[role=tab][aria-sele
 check(all('.client-cards').length === 3 && all('.client-cards h2').some((x) => x.textContent === 'Office - Town - Example Bakery'), 'the cards of each client together');
 check(getComputedStyle(document.querySelector('#view .device dt')).fontSize === '13.5px', 'the text size that other pages follow');
 
+//# 10b-dns-arnes
+await click('Edit', () => all('.device').find((d) => d.textContent.includes('Office')));
+await until('form', top);
+const boxes = () => all('.items input', top()).map((x) => x.value).join();
+await click('Apply Arnes DNS Servers', top);
+check(boxes() === '193.2.1.66,193.2.1.72', 'both servers: ' + boxes());
+await click('Add another', top);
+all('.items input', top()).at(-1).value = '9.9.9.9';
+await click('Review change', top);
+await until('review', () => top().textContent.includes('193.2.1.66,193.2.1.72,9.9.9.9'));
+all('dialog').forEach((d) => d.close());
+
+//# 10c-location-line
+const placeLines = () => all('tbody tr.new-place').filter((r) => !r.hidden);
+location.hash = '#/interfaces';
+await until('a line', () => placeLines().length);
+check(placeLines().length === 1 && getComputedStyle(placeLines()[0].cells[0]).borderTopStyle === 'double', 'one line, between Town and Harbour of the same client: ' + placeLines().length);
+const search = document.querySelector('input[type=search]');
+search.value = 'branch'; search.dispatchEvent(new Event('input'));
+check(!placeLines().length, 'no line above the only location');
+search.value = ''; search.dispatchEvent(new Event('input'));
+check(placeLines().length === 1, 'the line is back');
+await go('#/firewall', 'Guests stay out');
+check(!placeLines().length, 'not in the filter rules');
+await go('#/dhcp', 'Pools');
+await click('DNS');
+await until('cards', () => document.querySelector('.device') && btn('Edit'));
+
 //# 11-dns-error
 await click('Edit', () => document.querySelector('.device'));
 await until('form', top);
@@ -685,7 +713,8 @@ await row('setup.rsc');
 
 //# 21g-router-users
 await go('#/router-users', 'anna');
-check(all('.tabs button').map((b) => b.textContent).join() === 'Create & Edit Users,Create & Edit Groups,Active Users,Push admin user', 'four tabs');
+check(all('.tabs button').map((b) => b.textContent).join() === 'Create & Edit Users,Create & Edit Groups,Active Users,Push admin user,Replace admin user', 'five tabs');
+check(btn('Replace admin user').classList.contains('risky') && getComputedStyle(btn('Replace admin user')).backgroundColor !== getComputedStyle(btn('Push admin user')).backgroundColor, 'the risky tab is red');
 check(all('tbody tr:not([hidden])').filter((r) => r.cells.length > 1).every((r) => r.cells[0].querySelectorAll('button').length === 3), 'the buttons are in the first column');
 const own = lineOf('Office', 'Login of this page');
 check(btn('Edit', own) && all('button:disabled', own).length === 2, 'the login of this page cannot be disabled or removed');
@@ -733,12 +762,14 @@ await click('Push admin user');
 await until('form', () => document.getElementById('admin-name'));
 const put = (id, v) => { const x = document.getElementById(id); x.value = v; x.dispatchEvent(new Event('input')); };
 const go2 = () => document.querySelector('.admin-user .actions button');
+const wide = () => { const [a, b] = [document.querySelector('.admin-user'), document.getElementById('admin-to').closest('.part')].map((x) => x.getBoundingClientRect().width); check(a === b && a > 1000, `full width: ${a} ${b}`); };
+wide();
+check(document.getElementById('admin-length').type === 'range' && document.querySelector('.slider output').textContent === '16 characters', 'a slider that starts at 16');
 check(go2().disabled && document.getElementById('admin-length').min === '12' && document.getElementById('admin-length').max === '30', 'nothing to push yet');
 all('#admin-to input').forEach((x) => { if (x.checked !== /^(Office|Branch|Workshop) - /.test(x.closest('label').textContent)) x.click(); });
 check(all('#admin-to label').some((x) => x.textContent === 'Office - Town - Example Bakery'), 'name, location and client');
 put('admin-name', 'chief');
-for (const n of ['11', '31', '12.5', '']) { put('admin-length', n); check(go2().disabled, `length ${n} is refused`); }
-put('admin-length', '30'); check(!go2().disabled, '30 is allowed');
+put('admin-length', '30'); check(!go2().disabled && document.querySelector('.slider output').textContent === '30 characters', '30 is allowed');
 put('admin-name', 'a b'); check(go2().disabled, 'a space is refused');
 put('admin-name', 'chief'); put('admin-length', '12');
 go2().click();
@@ -762,6 +793,34 @@ all('#admin-to input:checked').forEach((x) => x.click());
 await click('Create & Edit Users');
 await until('there', () => all('tbody tr').filter((r) => r.textContent.includes('chief') && r.textContent.includes('full')).length === 3);
 check(all('thead th').map((x) => x.textContent).slice(1, 4).join() === 'Client,Location,Device', 'columns after the buttons');
+
+//# 21n-replace-admin
+await click('Replace admin user');
+await until('warning', () => document.querySelector('.replace-warning'));
+check(!all('#admin-to input:checked').length, 'no router is ticked at the start');
+check(document.querySelector('.replace-warning').getBoundingClientRect().width === document.querySelector('.admin-user').getBoundingClientRect().width, 'both cards have the full width');
+const put = (id, v) => { const x = document.getElementById(id); x.value = v; x.dispatchEvent(new Event('input')); };
+const go2 = () => document.querySelector('.admin-user .actions button');
+all('#admin-to input').forEach((x) => { if (/^Office - /.test(x.closest('label').textContent)) x.click(); });
+for (const n of ['admin', 'Admin', 'demo']) { put('admin-name', n); check(go2().disabled, `${n} is refused`); }
+put('admin-name', 'keeper'); put('admin-length', '20');
+go2().click();
+check(btn('Replace login', top()).disabled, 'needs a tick first');
+
+//# 21o-replaced-admin
+document.getElementById('replace-sure').click();
+await click('Replace login', top);
+await closed();
+await until('works', () => document.querySelector('#admin-results .badge.good')?.textContent === 'login works');
+const word = document.querySelector('#admin-results td.mono').textContent;
+check(word.length === 20, 'the password is shown');
+check((await (await fetch('/api/info', { headers: { 'X-MT-Web': '1' } })).json()).devices.find((d) => d.name === 'Office').user === 'keeper', 'saved in the device settings');
+check(!(await (await fetch('/api/log', { headers: { 'X-MT-Web': '1' } })).text()).includes(word), 'no password in the log');
+
+//# 21p-replaced-users
+await click('Create & Edit Users');
+await until('own login', () => lineOf('Office', 'keeper') && btn('Edit', lineOf('Office', 'keeper')));
+check(all('button:disabled', lineOf('Office', 'keeper')).length === 2 && !all('button:disabled', lineOf('Office', 'demo')).length, 'the new login is protected, and the old user can be disabled now');
 
 //# 22-offline-device-form
 await go("#/overview", "Office");
@@ -828,9 +887,9 @@ all("dialog").forEach((d) => d.close());
 await go("#/basic", "SI address list");
 sameText();
 const tables = all('.block');
-check(tables.map((b) => b.querySelector('h2').textContent).join() === 'IP services,RoMON,TCP SynCookies,NTP client,Logging,Cloud,LEDs,Identity', 'tables: ' + tables.map((b) => b.querySelector('h2').textContent));
+check(tables.map((b) => b.querySelector('h2').textContent).join() === 'IP services,RoMON,TCP SynCookies,NTP client,Logging,Block DNS from the internet,Cloud,LEDs,Identity', 'tables: ' + tables.map((b) => b.querySelector('h2').textContent));
 check(all('.part h2').map((x) => x.textContent).join() === 'Push to,SI address list' && !part('User'), 'one card is left, and no User');
-check(all('tbody tr', tables[0]).map((r) => r.cells[0].textContent).join() === 'api,api-ssl,www,www-ssl,telnet,ssh,ftp', 'seven services');
+check(all('tbody tr', tables[0]).map((r) => r.cells[0].textContent).join() === 'api,api-ssl,www,www-ssl,telnet,ssh,ftp,reverse-proxy', 'eight services');
 // In each of the two columns, all names, states and buttons are exactly below each other.
 for (const column of all('.blocks .column')) {
   for (const n of [0, 1]) check(new Set(all('thead tr', column).map((r) => `${Math.round(r.cells[n].getBoundingClientRect().left)} ${Math.round(r.cells[n].getBoundingClientRect().width)}`)).size === 1, `column ${n + 1} has one place and width`);
@@ -865,6 +924,13 @@ flip('Enable telnet');
 await until('turned', () => usable('telnet') === 'Disable' && status('telnet') === 'On badge good');
 flip('Disable telnet');
 await until('turned back', () => usable('telnet') === 'Enable');
+
+//# 24a-basic-dns
+await until('dns off', () => status('DNS from WAN') === 'Off badge bad');
+await click('Push Block DNS');
+await until('confirm', () => top()?.textContent.includes('UDP and TCP port 53'));
+await click('Push to', top);
+await until('dns on', () => status('DNS from WAN') === 'On badge good');
 
 //# 24a-basic-leds
 await until('leds on', () => status('All LEDs') === 'On badge good');
@@ -931,6 +997,8 @@ check(part('SI address list').querySelector('textarea').value === original, 'the
 //# 24a-backup
 all("dialog").forEach((d) => d.close());
 await go("#/updates", "Saved backups");
+check(all('#routers thead th').map((x) => x.textContent).join() === 'Device,Location,Updates,,Last backup here,', 'the location column');
+check(!all('#saved thead th').some((x) => x.textContent === 'Location'), 'not in the saved backups');
 const line = (name) => all("#routers tbody tr").find((r) => r.querySelector("input")?.getAttribute("aria-label") === name);
 await click("Both", () => line("Office"));
 await until("office saved", () => all("#saved tbody tr .badge").length === 2);
@@ -1111,7 +1179,17 @@ check(document.getElementById('user-log-who').value === 'viewer', 'the user is c
 await go('#/about', 'What is new');
 const aboutText = document.getElementById('view').textContent;
 check(document.querySelector('#nav a[aria-current]').getBoundingClientRect().bottom <= innerHeight, 'the open entry is in view');
-for (const x of ['MikroTik Web Overseer', '0.15.0', 'Version 0.9.0', 'Log of the users', 'Urajmal', 'The demo cannot be updated', 'New section Users', 'MIT License', 'github.com/Urajmal/mt-web-overseer', '/usr/share/doc/mt-web/copyright']) check(aboutText.includes(x), x);
+for (const x of ['MikroTik Web Overseer', '0.16.0', 'Version 0.9.1', 'Log of the users', 'Urajmal', 'The demo cannot be updated', 'New section Users', 'MIT License', 'github.com/Urajmal/mt-web-overseer', '/usr/share/doc/mt-web/copyright']) check(aboutText.includes(x), x);
+
+//# 26f2-red-dot
+const dot = () => document.querySelector('#nav a[data-key=about] .news');
+check(dot().hidden, 'no dot without an update');
+const real = window.fetch;
+window.fetch = async (url, o) => (url === '/api/updates' ? Response.json({ ...(await (await real(url, o)).json()), program: '99.0.0' }) : real(url, o));
+await click('Reload');
+await until('a dot', () => !dot().hidden);
+window.fetch = real;
+check(!dot().hidden && dot().getBoundingClientRect().width === 9 && dot().closest('a').getAttribute('aria-label').includes('99.0.0'), 'a red dot');
 
 //# 26g-read-login
 await click('Log out');
@@ -1337,6 +1415,11 @@ check(document.documentElement.scrollWidth <= innerWidth, 'page is wider than th
 //# 29d2b-phone-push-admin
 await click('Push admin user');
 await until('form', () => document.getElementById('admin-name'));
+check(document.documentElement.scrollWidth <= innerWidth, 'page is wider than the phone');
+
+//# 29d2c-phone-replace-admin
+await click('Replace admin user');
+await until('warning', () => document.querySelector('.replace-warning'));
 check(document.documentElement.scrollWidth <= innerWidth, 'page is wider than the phone');
 
 //# 29d3-phone-basic

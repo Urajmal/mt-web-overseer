@@ -225,6 +225,10 @@ impl App {
                     app.log_events();
                 }
                 rounds = rounds.wrapping_add(1);
+                if !app.demo && app.updater.due(app.limits.release_check) {
+                    let app = app.clone();
+                    std::thread::spawn(move || drop(app.look_for_update()));
+                }
                 for id in app.status.due(&app.device_ids()) {
                     app.status.begin(&id);
                     let app = app.clone();
@@ -455,6 +459,10 @@ impl App {
             }
             ("GET", ["updates"]) => {
                 let mut v = self.updates();
+                // A newer version of this program, for those who can install it.
+                if who.admin {
+                    v["program"] = self.updater.waiting().into();
+                }
                 if who.routers.is_some() {
                     v["checks"].as_object_mut().into_iter().for_each(|m| m.retain(|k, _| who.may(k)));
                     // Not v["queue"]["steps"]: indexing a null queue would make it {"steps": null}, and the page then fails.
@@ -537,6 +545,7 @@ impl App {
             }
             ("POST", ["rows", table, op]) => ok(self.change(self.table(table)?, op, &body)?),
             ("POST", ["admin-user"]) => ok(self.add_admin(&body)?),
+            ("POST", ["replace-admin"]) => ok(self.replace_admin(&body)?),
             ("GET", ["basic"]) => {
                 let store = self.store();
                 ok(json!({"form": store.data.basic, "script": basic::SCRIPT}))
@@ -887,10 +896,7 @@ impl App {
             return fail(400, "unsupported", "RouterOS 6 cannot import a certificate this way. In WinBox: drag the files into Files, \
                 then System > Certificates > Import (certificate first, then the key), and choose it under IP > Services > www-ssl");
         }
-        let q = self.queue.view();
-        if q["active"] == true && list(&q["steps"]).any(|s| s["device"] == id && (s["state"] == "waiting" || s["state"] == "running")) {
-            return fail(409, "busy", "An update queue includes this router. Wait until it has finished");
-        }
+        self.not_queued(id)?;
         let _hold = self.hold(id, "Replacing the HTTPS certificate")?;
         let https = device.proto == Proto::Https;
         let name = routercert::new_name();
@@ -973,10 +979,7 @@ impl App {
     /// Push admin user: a new user of the group full on one router. A user that exists already is never changed.
     fn add_admin(&self, b: &Value) -> Res<Value> {
         let (user, password) = (text(b, "user").trim(), text(b, "password"));
-        let good = |c: u8| c.is_ascii_alphanumeric() || b"._@*-".contains(&c);
-        if user.len() > 64 || !user.starts_with(|c: char| c.is_ascii_alphanumeric()) || !user.bytes().all(good) {
-            return fail(400, "input", "The username starts with a letter or digit, and may have letters, digits and . _ @ * -");
-        }
+        good_username(user)?;
         strong_password(password)?;
         let (device, client) = self.device(text(b, "device"))?;
         self.idle(&device.id)?;
@@ -986,6 +989,103 @@ impl App {
         }
         self.change(self.table("router-user")?, "add", &json!({"device": device.id, "values": {"name": user, "group": "full", "password": password}}))?;
         Ok(json!({"skipped": false}))
+    }
+
+    fn not_queued(&self, id: &str) -> Res<()> {
+        let q = self.queue.view();
+        if q["active"] == true && list(&q["steps"]).any(|s| s["device"] == id && (s["state"] == "waiting" || s["state"] == "running")) {
+            return fail(409, "busy", "An update queue includes this router. Wait until it has finished");
+        }
+        Ok(())
+    }
+
+    /// Replace admin user: gives this page a new login on one router. The old user stays on the router, so there is
+    /// always a way back. When an answer has `keep`, the new user may exist, so the page shows its password.
+    fn replace_admin(&self, b: &Value) -> Res<Value> {
+        let (user, password) = (text(b, "user").trim(), text(b, "password"));
+        good_username(user)?;
+        strong_password(password)?;
+        let id = text(b, "device");
+        self.device(id)?;
+        self.not_queued(id)?;
+        let _hold = self.hold(id, "Replacing the login")?;
+        // Read again, now that nothing else can change it.
+        let (old, client) = self.device(id)?;
+        if same(user, "admin") || same(user, &old.user) {
+            return fail(400, "input", format!("Choose another username than admin and {}, the login of now", old.user));
+        }
+        if password == old.password {
+            return fail(400, "input", "The new password is the same as the old one");
+        }
+        let result = self.new_login(&old, &client, user, password).map_err(|e| without(e, password));
+        self.log.add(json!({"action": "login of this page replaced", "client": self.client_name(&old.client), "device": old.name, "host": old.host,
+            "notes": [format!("{} → {user}", old.user)],
+            "result": match &result { Ok(_) => json!("ok"), Err((_, e)) => format!("{}. {}", text(e, "error"), text(e, "hint")).into() }}));
+        result
+    }
+
+    fn new_login(&self, old: &Device, client: &Client, user: &str, password: &str) -> Res<Value> {
+        let users = router(client.get("user"))?;
+        if list(&users).any(|u| same(text(u, "name"), user)) {
+            return fail(409, "exists", format!("This router already has a user {user}. Nothing was changed"));
+        }
+        let Some(own) = list(&users).find(|u| u["name"] == old.user.as_str()) else {
+            return fail(409, "input", format!("The login of now, {}, is not in the router's own list of users. Nothing was changed", old.user));
+        };
+        let mut new = json!({"name": user, "group": "full", "password": password});
+        // The old login may only come from some addresses. The new one gets the same limit.
+        if !text(own, "address").is_empty() {
+            new["address"] = own["address"].clone();
+        }
+        match written(client.call("PUT", "user", Some(&new), false)) {
+            // Nobody knows whether it was made. The test below finds out.
+            Err((_, e)) if e["kind"] == "unknown" => {}
+            r => drop(r?),
+        }
+
+        // Nothing is saved until the new login has read and changed something on the router by itself.
+        let next = Device { user: user.into(), password: password.into(), ..old.clone() };
+        let test = || prove_admin(&Client::new(&next, self.answer), user);
+        let proof = test().or_else(|_| {
+            std::thread::sleep(Duration::from_secs(1));
+            test()
+        });
+        if let Err(e) = proof {
+            return Err(take_back(client, old, user, e, "The new login did not pass the test"));
+        }
+
+        // Only when the device settings are still the ones that were tested.
+        let is = |d: &Device, u: &Device| d.id == u.id && d.host == u.host && d.port == u.port && d.proto == u.proto && d.user == u.user && d.password == u.password;
+        let store = |from: &Device, to: &Device| -> Res<bool> {
+            let done = self.update(|data| match data.devices.iter_mut().find(|d| is(d, from)) {
+                Some(d) => {
+                    (d.user, d.password) = (to.user.clone(), to.password.clone());
+                    true
+                }
+                None => false,
+            });
+            self.clients.lock().unwrap().remove(&old.id);
+            self.status.forget(&old.id);
+            done
+        };
+        match store(old, &next) {
+            Ok(true) => {}
+            Ok(false) => return Err(take_back(client, old, user, (409, json!({"kind": "conflict", "error": "somebody changed them in the meantime"})), "The device settings were not changed")),
+            Err(e) => return Err(take_back(client, old, user, e, "The device settings could not be saved")),
+        }
+
+        // The last look goes the way that every request of this page goes from now on.
+        if let Err(e) = self.device(&old.id).and_then(|(_, c)| overview(&c)) {
+            if matches!(store(&next, old), Ok(true)) {
+                return Err(take_back(client, old, user, e, "The router did not answer with the new device settings, so the old ones were put back"));
+            }
+            let (status, mut e) = e;
+            e["error"] = format!("The new login is saved in the device settings, but the last check failed: {}", text(&e, "error")).into();
+            e["hint"] = format!("The new login worked a moment before. The old user {} is still on the router too", old.user).into();
+            e["keep"] = true.into();
+            return Err((status, e));
+        }
+        Ok(json!({"old": old.user, "text": format!("This page logs in as {user} now, tested. The old user {} is still on the router", old.user)}))
     }
 
     fn change(&self, t: &Value, op: &str, b: &Value) -> Res<Value> {
@@ -1222,7 +1322,7 @@ impl App {
         let (device, c) = self.device(text(b, "device"))?;
         let _hold = self.hold(&device.id, "A push of Basic settings")?;
         let asked: Vec<&str> = list(&b["what"]).filter_map(Value::as_str).collect();
-        let what: Vec<&str> = ["drift"].into_iter().chain(basic::ALL).filter(|w| asked.contains(w)).collect();
+        let what: Vec<&str> = ["drift", "dns"].into_iter().chain(basic::ALL).filter(|w| asked.contains(w)).collect();
         if what.is_empty() || what.len() != asked.len() {
             return fail(400, "input", "Unknown setting");
         }
@@ -1570,6 +1670,43 @@ fn move_row(c: &Client, t: &Value, id: &str, b: &Value) -> Res<Value> {
         return fail(502, "router", "The router accepted the command, but the order is not as expected. Reload and check it");
     }
     Ok(Value::Null)
+}
+
+fn good_username(user: &str) -> Res<()> {
+    let good = |c: u8| c.is_ascii_alphanumeric() || b"._@*-".contains(&c);
+    if user.len() > 64 || !user.starts_with(|c: char| c.is_ascii_alphanumeric()) || !user.bytes().all(good) {
+        return fail(400, "input", "The username starts with a letter or digit, and may have letters, digits and . _ @ * -");
+    }
+    Ok(())
+}
+
+/// Shows that a login can do what this page needs: everything of the Overview, the list of users, and a change.
+fn prove_admin(c: &Client, user: &str) -> Res<()> {
+    overview(c)?;
+    let users = router(c.get("user"))?;
+    let Some(me) = list(&users).find(|u| u["name"] == user) else { return fail(502, "router", "The new user is not in the list of the router") };
+    if me["group"] != "full" || me["disabled"] == "true" {
+        return fail(502, "router", "The new user does not have the group full, or is disabled");
+    }
+    let note = json!({"comment": "Login of MikroTik Web Overseer"});
+    written(c.call("PATCH", &format!("user/{}", text(me, ".id")), Some(&note), false)).map(|_| ())
+}
+
+/// Removes the new user again with the old login, after something went wrong. `keep` in the answer: it may still be there.
+fn take_back(c: &Client, old: &Device, user: &str, (status, mut e): Fail, what: &str) -> Fail {
+    let find = || c.get("user").ok().map(|all| list(&all).find(|u| u["name"] == user).map(|u| text(u, ".id").to_string()));
+    if let Some(Some(id)) = find() {
+        let _ = c.call("DELETE", &format!("user/{id}"), None, false);
+    }
+    let gone = matches!(find(), Some(None));
+    e["error"] = format!("{what}: {}", text(&e, "error")).into();
+    e["hint"] = if gone {
+        format!("The new user was removed again. This page still logs in as {}", old.user)
+    } else {
+        format!("This page still logs in as {}. The new user {user} may be on the router: look under Create & Edit Users", old.user)
+    }.into();
+    e["keep"] = (!gone).into();
+    (status, e)
 }
 
 /// The password of a pushed admin user, as the generator of the page makes it: 12 to 30 characters, with at least one of each kind.

@@ -43,6 +43,8 @@ struct Found {
 #[derive(Default)]
 struct State {
     checked: Option<u64>,
+    /// When GitHub was asked last, by a user or by the server itself.
+    asked: Option<Instant>,
     found: Option<Found>,
     error: String,
     /// The step of the update that is running.
@@ -65,6 +67,21 @@ impl Updater {
 
     fn step(&self, text: &str) {
         self.lock().step = Some(text.into());
+    }
+
+    /// Whether the server should ask GitHub again by itself. Says so once per `age`.
+    pub(crate) fn due(&self, age: Duration) -> bool {
+        let mut s = self.lock();
+        let due = !self.from.latest.is_empty() && s.step.is_none() && s.asked.is_none_or(|t| t.elapsed() >= age);
+        if due {
+            s.asked = Some(Instant::now());
+        }
+        due
+    }
+
+    /// The version for the red dot in the menu: newer than this one, and with a signed package.
+    pub(crate) fn waiting(&self) -> Option<String> {
+        self.lock().found.as_ref().filter(|f| newer(&f.version) && f.files.is_some()).map(|f| f.version.clone())
     }
 
     fn last_result(&self) -> Value {
@@ -141,6 +158,7 @@ impl App {
         let answer = newest(&self.updater.from.latest);
         let mut s = self.updater.lock();
         s.checked = Some(unix_now());
+        s.asked = Some(Instant::now());
         s.error.clear();
         match answer {
             Ok(f) => s.found = f,
