@@ -109,8 +109,6 @@ pub struct Limits {
     pub update_check: Duration,
     /// How often the server asks GitHub for a newer version of this program.
     pub release_check: Duration,
-    /// How long an automatic backup waits before it asks the routers that failed a second time.
-    pub timer_retry: Duration,
     /// How long a router may take to serve a certificate after www-ssl was pointed at it.
     pub cert_probe: Duration,
     /// How long a new DNS record gets until Let's Encrypt looks for it.
@@ -141,7 +139,6 @@ impl Default for Limits {
             restart_poll: Duration::from_secs(10),
             update_check: Duration::from_secs(24 * 3600),
             release_check: Duration::from_secs(3600),
-            timer_retry: Duration::from_secs(10 * 60),
             cert_probe: Duration::from_secs(15),
             dns_wait: Duration::from_secs(25),
             acme_poll: Duration::from_secs(3),

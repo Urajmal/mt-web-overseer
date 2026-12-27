@@ -1327,12 +1327,12 @@ fn wifi_passphrases_stay_secret() {
 fn registered_devices_of_both_packages() {
     for (name, s, new) in wifi_routers() {
         let web = Web::start(&format!("registered-{name}"), &[("a", &s)]);
-        let keys = ["interface", "ssid", "mac-address", "last-ip", "signal", "band", "authentication", "uptime", "last-activity", "tx-rate", "rx-rate", "tx", "rx"];
+        let keys = ["interface", "ssid", "mac-address", "last-ip", "signal", "band", "authentication", "uptime", "tx-rate", "rx-rate", "tx", "rx"];
         let seen: Vec<String> = web.rows("wifi-client", "a").iter().map(|r| keys.map(|k| r[k].as_str().unwrap()).join(" | ")).collect();
         let (count, want) = if new {
-            (3, "wifi1 | Branch | 02:00:5E:10:00:21 |  | -52 dBm | 5 GHz ax | wpa3-psk | 3h12m5s | 10ms | 1200900000 | 960700000 | 98234112 | 7340032")
+            (3, "wifi1 | Branch | 02:00:5E:10:00:21 |  | -52 dBm | 5 GHz ax | wpa3-psk | 3h12m5s | 1200900000 | 960700000 | 98234112 | 7340032")
         } else {
-            (1, "wlan1 | Workshop | 02:00:5E:20:00:31 | 192.168.20.31 | -61 dBm | 2.4 GHz b/g/n | wpa2-psk | 1h2m3s | 20ms | 144.4Mbps-20MHz/2S/SGI | 130Mbps-20MHz/2S | 2097152 | 1048576")
+            (1, "wlan1 | Workshop | 02:00:5E:20:00:31 | 192.168.20.31 | -61 dBm | 2.4 GHz b/g/n | wpa2-psk | 1h2m3s | 144.4Mbps-20MHz/2S/SGI | 130Mbps-20MHz/2S | 2097152 | 1048576")
         };
         assert_eq!((seen.len(), seen[0].as_str()), (count, want), "{name}");
         assert_eq!(web.change("wifi-client", "remove", "a", &json!({".id": "wifi*1"}), json!({})).0, 400, "only shown");
@@ -2956,8 +2956,7 @@ fn run_timer(web: &Web, id: &str) -> Value {
 }
 
 fn timer_web(name: &str, devices: &[(&str, &Sim)]) -> Web {
-    let limits = Limits { timer_retry: Duration::from_millis(50), ..quick() };
-    let web = Web::with(name, devices, limits);
+    let web = Web::with(name, devices, quick());
     web.log_in();
     web
 }
@@ -2995,7 +2994,7 @@ fn automatic_backups_keep_only_their_own_newest_copies() {
 }
 
 #[test]
-fn a_failed_automatic_backup_deletes_nothing_and_is_tried_twice() {
+fn a_failed_automatic_backup_deletes_nothing_and_is_not_tried_again() {
     let (a, b) = (Sim::open(false, false, Proto::Https), Sim::open(true, false, Proto::Http));
     let web = timer_web("timer-fail", &[("a", &a), ("b", &b)]);
     let v = web.api("POST", "timers", timer(json!({"rsc": 1, "backup": 0}))).1;
@@ -3007,11 +3006,24 @@ fn a_failed_automatic_backup_deletes_nothing_and_is_tried_twice() {
     let t = run_timer(&web, &id);
     assert_eq!((&t["last"]["ok"], t["last"]["failed"].as_array().unwrap().len()), (&json!(1), 1), "{t}");
     assert!(t["last"]["failed"][0]["error"].as_str().unwrap().starts_with("RSC: "), "{t}");
-    assert_eq!(a.commands.lock().unwrap().iter().filter(|c| *c == "export").count(), 2, "a second try");
+    assert_eq!(a.commands.lock().unwrap().iter().filter(|c| *c == "export").count(), 1, "no second try");
     assert!(old.iter().filter(|e| e["device"] == "a").all(|e| saved(&web).contains(e)), "the good old copy stays");
     assert!(!a.files.lock().unwrap().keys().any(|k| k.ends_with(".rsc")), "a broken file does not stay on the router");
     let log = web.api("GET", "log?problems=1", Value::Null).1.to_string();
     assert!(log.contains("automatic backup failed") && log.contains("1 of 2 routers failed"), "{log}");
+    // The log of the page has a line for each router and each run, the newest first.
+    let lines = || web.api("GET", "timers", Value::Null).1["log"].as_array().unwrap().clone();
+    let all = lines();
+    assert_eq!(all.len(), 4, "{all:?}");
+    let of = |id: &str| all.iter().find(|l| l["device"] == id).unwrap();
+    assert!(of("a")["ok"] == false && of("a")["text"].as_str().unwrap().starts_with("RSC: ") && of("a")["name"] == "Nightly", "{all:?}");
+    assert!(of("b")["ok"] == true && of("b")["text"] == "RSC saved" && of("b")["time"].is_u64(), "{all:?}");
+    // Forget empties it and the last results. The backups, the plan and the Log of the webpage stay.
+    let files = saved(&web);
+    let (status, v) = web.api("DELETE", "timers/log", Value::Null);
+    assert_eq!((status, &v["log"], &v["timers"][0]["last"], v["timers"][0]["on"] == true), (200, &json!([]), &Value::Null, true), "{v}");
+    assert_eq!(saved(&web), files);
+    assert!(web.api("GET", "log?problems=1", Value::Null).1.to_string().contains("automatic backup failed"));
     // Only the chosen routers, and a router that is gone is no error of the others.
     a.faults.lock().unwrap().clear();
     let form = timer(json!({"rsc": 1, "backup": 0, "routers": ["b"]}));
@@ -3087,9 +3099,10 @@ fn a_timer_runs_when_its_time_comes_and_catches_up_after_a_stop() {
     all[0]["running"] = "Office (1 of 1)".into();
     all[2]["on"] = false.into();
     std::fs::write(&file, all.to_string()).unwrap();
-    let web = web.restarted(Limits { timer_retry: Duration::from_millis(50), ..quick() });
+    let web = web.restarted(quick());
     web.log_in();
     assert_eq!(timers(&web)[0]["last"]["error"], "Interrupted, because this program stopped");
+    assert_eq!(web.api("GET", "timers", Value::Null).1["log"][0]["text"], "Interrupted, because this program stopped");
     App::watch(&web.app);
     wait_for("both timers", || timers(&web).iter().take(2).all(|t| t["last"]["ok"] == 1 && t["last"]["end"].is_u64()));
     let all = timers(&web);

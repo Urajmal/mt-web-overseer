@@ -8,10 +8,12 @@ await until('cards', () => all(".meter").length === 12);
 
 //# 01-tables
 // Every table page: the client above each table, no column Client, and every column at the same place in all tables.
-const pages = [['interfaces', []], ['wifi', ['WiFi', 'LTE']], ['addresses', []], ['bridge', ['Bridges', 'Ports']], ['vlans', ['VLAN interfaces', 'Bridge VLAN table']],
+const pages = [['interfaces', []], ['wifi', ['WiFi', 'Registered devices', 'LTE']], ['addresses', []], ['bridge', ['Bridges', 'Ports']], ['vlans', ['VLAN interfaces', 'Bridge VLAN table']],
   ['dhcp', ['Pools', 'Servers', 'Networks', 'Leases', 'DHCP client', 'Routes']], ['firewall', ['Filter rules', 'NAT', 'Address lists']], ['forwarding', []],
   ['wireguard', ['WireGuard', 'Peers']], ['netwatch', []], ['scripts', ['Scripts', 'Scheduler']], ['router-users', ['Create & Edit Users', 'Create & Edit Groups', 'Active Users']], ['files', ['Files on device']]];
 const said = [];
+const probe = document.createElement('i'); probe.style.background = 'var(--accent-soft)'; document.body.append(probe);
+const tint = getComputedStyle(probe).backgroundColor; probe.remove();
 for (const [key, tabs] of pages) {
   location.hash = `#/${key}`;
   for (const tab of tabs.length ? tabs : ['']) {
@@ -19,7 +21,9 @@ for (const [key, tabs] of pages) {
     if (tab) { await click(tab); await until(`tab ${tab}`, () => all('.tabs [aria-selected=true]')[0]?.textContent === tab); }
     const tables = await until(`tables of ${key} ${tab}`, () => { const t = all('.client-table'); return t.length && !document.getElementById('view').textContent.includes('Waiting for') && t; });
     const where = `${key} ${tab}`;
-    check(tables.every((x) => /^Example /.test(x.querySelector('h2').textContent) && all('table', x).length === 1), `${where}: a client above each table`);
+    const each = tab === 'Registered devices';
+    check(all('#view thead th').every((x) => getComputedStyle(x).backgroundColor === tint), `${where}: the first line has a colour`);
+    check(tables.every((x) => (each || /^Example /.test(x.querySelector('h2').textContent)) && all('table', x).length === 1), `${where}: a client above each table`);
     check(new Set(tables.map((x) => x.querySelector('h2').firstChild.textContent)).size === tables.length, `${where}: each client once`);
     check(!all('.client-table th').some((x) => x.textContent === 'Client'), `${where}: no column Client`);
     const edges = new Set(all('.client-table tr').filter((r) => !r.hidden).map((r) => [...r.cells].map((c) => { const b = c.getBoundingClientRect(); return `${Math.round(b.left)}-${Math.round(b.right)}`; }).slice(0, -1).join()));
@@ -50,6 +54,35 @@ await go('#/dhcp', 'Pools');
 await click('Leases');
 await until('leases', () => document.getElementById('view').textContent.includes('laptop'));
 
+//# 01e-registered
+await go('#/wifi', 'WiFi');
+await click('Registered devices');
+await row('02:00:5E:20:00:31');
+
+//# 01f-lte
+await click('LTE');
+await row('Example Mobile');
+
+//# 01g-overview-list
+await go('#/overview', 'Branch');
+await click('List');
+await until('list', () => all('.router-list').length > 1);
+await sleep(500);
+
+//# 01h-other-heads
+await click('Large');
+for (const [key, text, n] of [['updates', 'Saved backups', 2], ['log', 'Only problems', 1], ['users', 'These users can log in', 2]]) {
+  await go(`#/${key}`, text);
+  const heads = await until(`heads of ${key}`, () => { const x = all('#view thead tr'); return x.length === n && x; });
+  check(heads.every((r) => [...r.cells].every((c) => getComputedStyle(c).backgroundColor === tintNow())), key);
+}
+function tintNow() { const i = document.createElement('i'); i.style.background = 'var(--accent-soft)'; document.body.append(i); const c = getComputedStyle(i).backgroundColor; i.remove(); return c; }
+
+//# 01i-address-list-title
+await go('#/basic', 'SI address list');
+part('SI address list').scrollIntoView({ block: 'center' });
+check(getComputedStyle(part('SI address list').querySelector('.bar')).backgroundColor === getComputedStyle(document.querySelector('.block-title')).backgroundColor, 'the same colour as IP services');
+
 //# 02-timers-empty
 await go('#/timers', 'No automatic backups yet');
 check(document.getElementById('nav').querySelector('[aria-current]').textContent.trim() === 'Automatic backups', 'in the menu');
@@ -77,7 +110,7 @@ for (const box of all('dialog .ticks input')) box.checked = ['Monday', 'Friday']
 await click('Save', top);
 await closed();
 const card = await until('card', () => document.querySelector('.timer'));
-for (const x of ['Weekly, everything', 'Every week on Monday, Friday at 03:00', 'all, also new ones', 'last 7 .rsc and last 7 .backup of each router', 'not yet']) check(card.textContent.includes(x), x);
+for (const x of ['Weekly, everything', 'Every week on Monday, Friday at 03:00', 'all, also new ones', 'last 7 .rsc and last 7 .backup of each router', 'Last runnone']) check(card.textContent.includes(x), x);
 await click('Add automatic backup');
 await until('form', top);
 set('Name', 'Office, every night');
@@ -102,10 +135,35 @@ for (let n = 0; n < 3; n++) {
 }
 await until('three copies', () => office().textContent.includes('Copies here3'));
 
+//# 05b-timer-log
+const book = () => document.getElementById('timer-log');
+check(all('tbody tr', book()).length === 3 && book().textContent.includes('3 made, 0 not made') && book().textContent.includes('BACKUP and RSC saved'), book().textContent);
+// All routers: one of them is offline. It is written down once, and not tried again.
+const weekly = () => all('.timer').find((x) => x.textContent.includes('Weekly, everything'));
+await click('Run now', weekly);
+for (let i = 0; i < 100 && !weekly().textContent.includes('failed'); i++) await sleep(500);
+for (let i = 0; i < 100 && weekly().querySelector('.bar .badge'); i++) await sleep(500);
+check(/\d of \d failed/.test(weekly().textContent) && weekly().textContent.includes('The reason is in the Log below'), weekly().textContent);
+const poor = all('tbody tr', book()).filter((r) => r.textContent.includes('Pool house'));
+check(poor.length === 1 && poor[0].textContent.includes('not made') && poor[0].cells[5].textContent.length > 10, poor.map((r) => r.textContent).join());
+book().scrollIntoView({ block: 'end' });
+
+//# 05c-timer-forget
+const log2 = () => document.getElementById('timer-log');
+const shut = () => !log2().querySelector('table').checkVisibility();
+await click('Close the log', log2);
+check(shut(), 'closed');
+await click('Open the log', log2);
+check(!shut(), 'open again');
+await click('Forget', log2);
+await until('forgotten', () => shut() && log2().textContent.includes('Empty') && all('.timer').every((x) => x.textContent.includes('Last runnone')));
+await sleep(2500);
+check(shut() && btn('Forget', log2()).disabled, 'it stays closed');
+
 //# 06-timer-saved-backups
 await go('#/updates', 'Saved backups');
-await until('files', () => all('#saved tbody tr').length === 3);
-check(all('#saved tbody tr').every((r) => r.textContent.includes('Office') && r.textContent.includes('automatic')), 'marked as automatic');
+await until('files', () => all('#saved tbody tr').filter((r) => r.textContent.includes('Office')).length >= 3);
+check(all('#saved tbody tr').every((r) => r.textContent.includes('automatic')), 'marked as automatic');
 await go('#/files', 'daily.backup');
 check(!document.getElementById('view').textContent.includes('.rsc'), 'nothing stays on the router');
 
@@ -128,6 +186,34 @@ await click('Remove', () => top().querySelector('.foot'));
 await closed();
 await until('gone', () => all('.timer').length === 1);
 
+//# 07b-older-backups
+// 15 lines, then 35 more with each click on the arrow.
+// Two routers at the same time, and in two steps, because a step may take one minute.
+window.saveMany = (n) => Promise.all(['demo1', 'demo2'].map(async (device) => {
+  for (let i = 0; i < n; i++) {
+    const r = await fetch('/api/backup', { method: 'POST', headers: { 'X-MT-Web': '1', 'Content-Type': 'application/json' }, body: JSON.stringify({ device, kind: 'rsc' }) });
+    check(r.ok, `backup ${i} of ${device}: ${r.status}`);
+  }
+}));
+await window.saveMany(14);
+
+//# 07b2-older-backups
+await window.saveMany(13);
+await go('#/updates', 'Saved backups');
+const lines = () => all('#saved tbody tr').length;
+await until('fifteen', () => lines() === 15);
+const total = Number(/newest 15 of (\d+)/.exec(document.querySelector('.older').textContent)[1]);
+check(total > 50, 'all are counted: ' + total);
+document.querySelector('.older').scrollIntoView({ block: 'end' });
+
+//# 07c-older-backups-open
+await click('Show 35 older');
+check(all('#saved tbody tr').length === 50 && document.querySelector('.older').textContent.includes('newest 50 of'), 'fifty');
+await click('Hide older');
+check(all('#saved tbody tr').length === 15, 'fifteen again');
+await click('Show 35 older');
+document.querySelector('.older').scrollIntoView({ block: 'end' });
+
 //# 08-security
 await go('#/security', 'not checked yet');
 check(all('.checked').length === 5 && all('.finding').length === 0, 'nothing runs by itself');
@@ -147,6 +233,15 @@ check(all('.checked').filter((x) => all('.finding', x).length > 3).length === 4,
 check(document.documentElement.scrollWidth <= innerWidth, 'not wider than the window');
 const links = all('.finding a').map((a) => a.getAttribute('href'));
 check(links.length && links.every((x) => x.includes('?device=demo')), links.join());
+
+//# 09b-security-forget
+const ofPool = () => all('.checked').find((x) => x.querySelector('h3').textContent.startsWith('Branch'));
+await click('Forget', ofPool);
+check(!all('.finding', ofPool()).length && ofPool().textContent.includes('not checked yet') && all('.finding').length > 5, 'one is closed, the others stay');
+await click('Forget all');
+check(!all('.finding').length && btn('Forget all').disabled && !btn('Forget', ofPool()), 'all are closed');
+await click('Check', ofPool);
+await until('checked again', () => all('.finding', ofPool()).length > 5);
 
 //# 10-menu-fits
 check(document.querySelector('#nav').scrollHeight <= document.querySelector('#nav').clientHeight, 'the whole menu fits a window of 900 pixels: ' + document.querySelector('#nav').scrollHeight + ' ' + document.querySelector('#nav').clientHeight);

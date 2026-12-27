@@ -60,10 +60,11 @@ The server saves the settings of your routers by itself. There can be 10 automat
 
 - When a new copy is safely here, the oldest one of the same automatic backup is deleted. If a backup fails, nothing is deleted.
 - Backups made by hand or before an update are never deleted by itself. Neither are the copies of an automatic backup that you removed.
-- A router that fails gets a second try after 10 minutes. The reason is on the card and in the **Log**.
+- The **Log** below the cards has a line for each router: **made** or **not made**, with the reason. A router that fails is not tried again by itself. Its next try is the next time of the plan, or **Run now**.
+- **Forget** empties and closes this log, and clears the last results on the cards. The backups and the timers stay, and so does the page **Log**. The next backup opens it again. The arrow at the left only closes and opens it.
 - If the server was off at that time, the backup is made once as soon as it runs again.
 - The files are deleted on the router after copying. RouterOS 7.13 or newer is needed for that; older versions can only hand over a small .rsc.
-- The copies are under **Updates and backups**, **Saved backups**, with the mark **automatic**. They are on this server only: copy the server's data to another place too (UPDATE-BACKUP-REMOVE.md, Backup).
+- The copies are under **Updates and backups**, **Saved backups**, with the mark **automatic**. The list shows the newest 15. The arrow below it shows 35 older ones with each click. They are on this server only: copy the server's data to another place too (UPDATE-BACKUP-REMOVE.md, Backup).
 
 If the time of the server is wrong, set its time zone, for example:
 
@@ -74,7 +75,7 @@ sudo systemctl restart mt-web
 
 ## Security check
 
-Click **Check** at a router, or **Check all**. The page reads the settings and shows what is weak. It never runs by itself, changes nothing and saves no result.
+Click **Check** at a router, or **Check all**. The page reads the settings and shows what is weak. It never runs by itself, changes nothing and saves no result. **Forget** closes the result of one router and **Forget all** those of all routers, so that you can check again.
 
 | Mark | Meaning |
 |---|---|
@@ -167,4 +168,4 @@ From 0.5.1 on, the page asks `Urajmal/mt-web-overseer`. Version 0.5.0 asked `Ura
 
 - If `Urajmal/mt-web` exists: rename it with `gh repo rename mt-web-overseer -R Urajmal/mt-web`. GitHub then sends git and web visitors of the old name on to the new one. Never create a new repository called `mt-web` afterwards, or that stops.
 - If it does not exist: create `Urajmal/mt-web-overseer`, push the source, then publish with `bash packaging/release.sh --publish`.
-- A server that still runs 0.5.0 may not find the new name by itself. Install the current version by hand once, for example `sudo apt install ./mt-web_0.17.0-1_amd64.deb`. After that, **Check for updates** works.
+- A server that still runs 0.5.0 may not find the new name by itself. Install the current version by hand once, for example `sudo apt install ./mt-web_0.18.0-1_amd64.deb`. After that, **Check for updates** works.

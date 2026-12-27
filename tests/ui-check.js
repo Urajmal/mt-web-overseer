@@ -379,7 +379,7 @@ await until('the last message is gone', () => !document.querySelector('.toast'))
   check(own.length >= 2 && own.every((x) => x.querySelector('h2') && all('table', x).length === 1), 'every router has a table of its own');
   const branch = own.find((x) => x.querySelector('h2').textContent.startsWith('Branch'));
   check(branch.textContent.includes('1.2 Gbps') && branch.textContent.includes('-52 dBm') && !branch.textContent.includes('02:00:5E:20'), 'only its own devices');
-  check(!branch.textContent.includes('Last IP address'), 'no empty column');
+  check(new Set(own.map((x) => [...x.querySelector('thead tr').cells].map((c) => c.textContent).join())).size === 1 && !branch.textContent.includes('Last activity'), 'the same columns for every router');
   check(!own.some((x) => x.querySelector('h2').textContent.startsWith('Office')), 'a router without WiFi has no table');
   const search = document.querySelector('#view input[type=search]');
   const find = (v) => { search.value = v; search.dispatchEvent(new Event('input', { bubbles: true })); return own.filter((x) => x.checkVisibility()).length; };
@@ -1179,7 +1179,7 @@ check(document.getElementById('user-log-who').value === 'viewer', 'the user is c
 await go('#/about', 'What is new');
 const aboutText = document.getElementById('view').textContent;
 check(document.querySelector('#nav a[aria-current]').getBoundingClientRect().bottom <= innerHeight, 'the open entry is in view');
-for (const x of ['MikroTik Web Overseer', '0.17.0', 'Version 0.9.1', 'Log of the users', 'Urajmal', 'The demo cannot be updated', 'New section Users', 'MIT License', 'github.com/Urajmal/mt-web-overseer', '/usr/share/doc/mt-web/copyright']) check(aboutText.includes(x), x);
+for (const x of ['MikroTik Web Overseer', '0.18.0', 'Version 0.17.0', 'Log of the users', 'Urajmal', 'The demo cannot be updated', 'New section Users', 'MIT License', 'github.com/Urajmal/mt-web-overseer', '/usr/share/doc/mt-web/copyright']) check(aboutText.includes(x), x);
 
 //# 26f2-red-dot
 const dot = () => document.querySelector('#nav a[data-key=about] .news');

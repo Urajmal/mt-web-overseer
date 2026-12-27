@@ -8,11 +8,12 @@ use crate::store::Device;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
 
 pub const MAX_TIMERS: usize = 10;
 /// The most copies of one kind that a timer keeps for one router.
 pub const MAX_KEEP: u64 = 50;
+/// The lines that the log of the page Automatic backups keeps.
+pub const MAX_LINES: usize = 300;
 const DAY: i64 = 86400;
 
 // ---- the calendar ----
@@ -160,6 +161,9 @@ fn words(t: &Value) -> String {
 pub struct Timers {
     file: PathBuf,
     all: Mutex<Vec<Value>>,
+    /// What was saved and what was not, a line for each router, the newest last.
+    log_file: PathBuf,
+    lines: Mutex<Vec<Value>>,
     /// Only one timer works at a time, so that two of them never want the same router.
     turn: Mutex<()>,
 }
@@ -173,11 +177,47 @@ impl Timers {
             Err(e) => return Err(format!("Cannot read {}: {e}", file.display())),
         };
         all.retain(|t| t.is_object() && t["id"].is_string());
+        let mut cut = Vec::new();
         for t in all.iter_mut().filter(|t| t["running"].is_string()) {
+            cut.push(t["name"].clone());
             t["running"] = Value::Null;
-            t["last"] = json!({"time": t["last"]["time"], "ok": 0, "failed": [], "error": "Interrupted, because this program stopped"});
+            t["last"] = json!({"time": t["last"]["time"], "ok": 0, "failed": [], "error": INTERRUPTED});
         }
-        Ok(Timers { file, all: Mutex::new(all), turn: Mutex::default() })
+        // Only a help for the eye, so a damaged one is no reason not to start.
+        let log_file = dir.join("timer-log.json");
+        let lines: Vec<Value> = std::fs::read(&log_file).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+        let timers = Timers { file, all: Mutex::new(all), log_file, lines: Mutex::new(lines), turn: Mutex::default() };
+        for name in cut {
+            timers.write_down(json!({"name": name, "ok": false, "text": INTERRUPTED}));
+        }
+        Ok(timers)
+    }
+
+    /// One more line in the log of the page. It counts in memory also when the disk is full.
+    fn write_down(&self, mut line: Value) {
+        line["time"] = unix_now().into();
+        let mut lines = self.lines.lock().unwrap();
+        lines.push(line);
+        let old = lines.len().saturating_sub(MAX_LINES);
+        lines.drain(..old);
+        if let Err(e) = private_write(&self.log_file, serde_json::to_string(&*lines).unwrap().as_bytes()) {
+            eprintln!("{e}");
+        }
+    }
+
+    /// Empties the log and the last results. One that is running keeps its own.
+    fn forget(&self) -> Res<()> {
+        {
+            let mut lines = self.lines.lock().unwrap();
+            private_write(&self.log_file, b"[]").or_else(|e| fail(500, "local", e))?;
+            lines.clear();
+        }
+        self.change(|all| {
+            for t in all.iter_mut().filter(|t| !t["running"].is_string()) {
+                t["last"] = Value::Null;
+            }
+            Ok(())
+        })
     }
 
     pub fn all(&self) -> Vec<Value> {
@@ -291,6 +331,7 @@ fn read(b: &Value, now: i64) -> Res<Value> {
     Ok(t)
 }
 
+const INTERRUPTED: &str = "Interrupted, because this program stopped";
 const PLAN: [&str; 6] = ["every", "time", "date", "step", "days", "monthday"];
 
 impl App {
@@ -303,7 +344,8 @@ impl App {
             t["copies"] = self.shelf.count_of(text(&t, "id")).into();
             t
         }).collect();
-        json!({"timers": timers, "max": MAX_TIMERS, "now-text": &said(now)[4..], "zone": zone(now).1})
+        let lines: Vec<Value> = self.timers.lines.lock().unwrap().iter().rev().cloned().collect();
+        json!({"timers": timers, "log": lines, "max": MAX_TIMERS, "now-text": &said(now)[4..], "zone": zone(now).1})
     }
 
     /// Adds a timer, or changes the one with this id.
@@ -412,60 +454,51 @@ impl App {
         self.store().data.devices.iter().filter(|d| chosen.is_none_or(|l| l.iter().any(|x| x == d.id.as_str()))).cloned().collect()
     }
 
-    /// One router after another. Those that failed get a second try after a while, because a router may just be restarting.
+    /// One router after another, each once. One that fails is written down, and the next time is the next one of the plan.
     fn timer_work(&self, id: &str) {
         let Some(t) = self.timers.get(id) else { return };
         // Turned off or removed in the meantime: stop after the current router. By hand, it also runs while it is off.
         let was_on = t["on"] == true && t["by-hand"] != true;
         let goes_on = || self.timers.get(id).is_some_and(|now| !was_on || now["on"] == true || text(&now, "every") == "once");
-        let mut todo = self.timer_routers(&t);
+        let todo = self.timer_routers(&t);
         let total = todo.len();
-        let mut failed: Vec<(Device, String)> = Vec::new();
+        let mut failed: Vec<Value> = Vec::new();
         let mut ok = 0;
         let mut stopped = false;
-        for again in [false, true] {
-            if again {
-                if failed.is_empty() {
-                    break;
-                }
-                let n = failed.len();
-                self.timers.note(id, |t| t["running"] = format!("Waiting to try {n} router{} again", if n == 1 { "" } else { "s" }).into());
-                let end = Instant::now() + self.limits.timer_retry;
-                while Instant::now() < end && goes_on() {
-                    std::thread::sleep(Duration::from_millis(500).min(self.limits.timer_retry));
-                }
-                todo = std::mem::take(&mut failed).into_iter().map(|(d, _)| d).collect();
-            }
-            let _turn = self.timers.turn.lock().unwrap_or_else(|e| e.into_inner());
-            for d in todo.drain(..) {
-                stopped = !goes_on();
-                if stopped {
-                    break;
-                }
-                self.timers.note(id, |t| t["running"] = format!("{} ({} of {total})", d.name, ok + failed.len() + 1).into());
-                match self.timer_router(&t, &d) {
-                    Ok(()) => ok += 1,
-                    Err(e) => failed.push((d, e)),
-                }
-                let lines: Vec<Value> = failed.iter().map(|(d, e)| json!({"device": d.id, "name": d.name, "error": e})).collect();
-                self.timers.note(id, |t| {
-                    t["last"]["ok"] = ok.into();
-                    t["last"]["failed"] = lines.into();
-                });
-            }
+        let turn = self.timers.turn.lock().unwrap_or_else(|e| e.into_inner());
+        for (n, d) in todo.iter().enumerate() {
+            stopped = !goes_on();
             if stopped {
                 break;
             }
+            self.timers.note(id, |t| t["running"] = format!("{} ({} of {total})", d.name, n + 1).into());
+            let made = self.timer_router(&t, d);
+            let client = self.client_name(&d.client);
+            let said = match &made {
+                Ok(()) => [("backup", "BACKUP"), ("rsc", "RSC")].iter().filter(|(k, _)| t[*k] != 0).map(|(_, name)| *name).collect::<Vec<_>>().join(" and ") + " saved",
+                Err(e) => e.clone(),
+            };
+            self.timers.write_down(json!({"name": t["name"], "device": d.id, "device-name": d.name, "client": client, "ok": made.is_ok(), "text": said}));
+            match made {
+                Ok(()) => ok += 1,
+                Err(e) => {
+                    failed.push(json!({"device": d.id, "name": d.name, "error": e}));
+                    self.log.add(json!({"action": "automatic backup failed", "client": client, "device": d.name, "host": d.host, "notes": [t["name"]], "result": e}));
+                }
+            }
+            self.timers.note(id, |t| {
+                t["last"]["ok"] = ok.into();
+                t["last"]["failed"] = failed.clone().into();
+            });
         }
+        drop(turn);
         let error = match total {
             0 => Some("There is no router to back up"),
             _ if stopped => Some("Stopped, because it was turned off or removed"),
             _ => None,
         };
-        let lines: Vec<Value> = failed.iter().map(|(d, e)| json!({"device": d.id, "name": d.name, "error": e})).collect();
-        for (d, e) in &failed {
-            self.log.add(json!({"action": "automatic backup failed", "client": self.client_name(&d.client), "device": d.name, "host": d.host,
-                "notes": [t["name"]], "result": e}));
+        if let Some(e) = error {
+            self.timers.write_down(json!({"name": t["name"], "ok": false, "text": e}));
         }
         let result = match error {
             Some(e) => e.to_string(),
@@ -475,14 +508,19 @@ impl App {
         self.timers.note(id, |t| {
             t["running"] = Value::Null;
             t["by-hand"] = Value::Null;
-            t["last"]["ok"] = ok.into();
-            t["last"]["failed"] = lines.into();
             t["last"]["end"] = unix_now().into();
             if let Some(e) = error {
                 t["last"]["error"] = e.into();
             }
         });
         self.log.add(json!({"action": "automatic backup finished", "notes": [format!("{}: {ok} of {total} routers saved", text(&t, "name"))], "result": result}));
+    }
+
+    /// The button Forget: empties the log of this page and the last results. The backups, the plans and the Log of the webpage stay.
+    pub(crate) fn forget_timer_log(&self) -> Res<Value> {
+        self.timers.forget()?;
+        self.log.add(json!({"action": "log of the automatic backups emptied", "result": "ok"}));
+        Ok(self.timers_view())
     }
 
     /// The files of one router. An old copy is deleted only after its new one is safely here.

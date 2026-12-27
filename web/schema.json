@@ -10,13 +10,13 @@
    "columns":["name","type","running","mtu","mac-address","comment"],
    "fields":[{"name":"name","label":"Name","required":true},{"name":"mtu","label":"MTU","help":"Usually 1500, or auto for a bridge"},{"name":"comment","label":"Comment"}]}]},
  {"key":"wifi","title":"WiFi and LTE","icon":"wifi","tables":[
-  {"key":"wifi","places":true,"custom":true,"path":"interface/wifi","title":"WiFi","noun":"WiFi interface","none":"No WiFi interfaces","danger":true,"passphrase":true,"can":["edit","disable"],
+  {"key":"wifi","places":true,"even":true,"custom":true,"path":"interface/wifi","title":"WiFi","noun":"WiFi interface","none":"No WiFi interfaces","danger":true,"passphrase":true,"can":["edit","disable"],
    "columns":["name","running","band","width","mode","ssid","country","authentication","master-interface"],
    "fields":[{"name":"ssid","label":"SSID","required":true,"help":"The name of the network. Connected devices are cut off when it changes"},
     {"name":"country","label":"Country","help":"As RouterOS spells it","suggest":["Austria","Croatia","Germany","Hungary","Italy","Slovenia","Switzerland"]}]},
-  {"key":"wifi-client","custom":true,"path":"interface/wifi/registration-table","title":"Registered devices","none":"No registered devices","each":"device","refresh":20,"always":3,"can":[],
-   "columns":["interface","ssid","mac-address","last-ip","signal","band","authentication","vlan-id","uptime","last-activity","tx-rate","rx-rate","tx","rx"],"fields":[]},
-  {"key":"lte","places":true,"custom":true,"path":"interface/lte","title":"LTE","none":"No LTE modems","can":[],
+  {"key":"wifi-client","even":true,"custom":true,"path":"interface/wifi/registration-table","title":"Registered devices","none":"No registered devices","each":"device","refresh":20,"always":3,"can":[],
+   "columns":["interface","ssid","mac-address","last-ip","signal","band","authentication","vlan-id","uptime","tx-rate","rx-rate","tx","rx"],"fields":[]},
+  {"key":"lte","places":true,"even":true,"custom":true,"path":"interface/lte","title":"LTE","none":"No LTE modems","can":[],
    "columns":["name","running","current-operator","access-technology","primary-band","session-uptime","rssi","rsrp","rsrq","sinr","ri","problem"],"fields":[]}]},
  {"key":"addresses","title":"Addresses","icon":"pin","tables":[
   {"key":"address","places":true,"path":"ip/address","title":"IP addresses","noun":"address","danger":true,"can":["add","edit","disable","remove"],

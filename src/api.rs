@@ -496,6 +496,7 @@ impl App {
             ("GET", ["timers"]) => ok(self.timers_view()),
             ("POST", ["timers"]) => ok(self.save_timer(None, &body)?),
             ("PUT", ["timers", id]) => ok(self.save_timer(Some(id), &body)?),
+            ("DELETE", ["timers", "log"]) => ok(self.forget_timer_log()?),
             ("DELETE", ["timers", id]) => ok(self.remove_timer(id)?),
             ("POST", ["timers", id, "run"]) => ok(self.run_timer(id)?),
             ("POST", ["timers", id, "switch"]) => {

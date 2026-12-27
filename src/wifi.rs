@@ -218,7 +218,7 @@ fn registration(package: &str, r: &Value, own: &[Value]) -> Value {
         "mac-address": text(r, "mac-address"), "last-ip": text(r, "last-ip"), "signal": signal,
         "band": band(first([text(r, "band"), text(iface, "band")]), text(iface, "frequency"), ""),
         "authentication": first([text(r, "auth-type"), text(r, "authentication-type")]), "vlan-id": text(r, "vlan-id"),
-        "uptime": text(r, "uptime"), "last-activity": text(r, "last-activity"),
+        "uptime": text(r, "uptime"),
         "tx-rate": text(r, "tx-rate"), "rx-rate": text(r, "rx-rate"), "tx": tx.trim(), "rx": rx.trim()})
 }
 

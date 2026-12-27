@@ -466,10 +466,6 @@ td.tools.left { position: static; text-align: left; padding-left: 8px; }
 #admin-results .mono { user-select: all; }
 /* Tables with very many columns, such as the peers, stay within the window. */
 .many :is(th, td):not(:first-child, .tools) { padding-left: 4px; padding-right: 4px; }
-/* 0.15.0: Registered devices, a table for each router */
-.device-table { display: grid; gap: 6px; min-width: 0; }
-.device-table[hidden] { display: none; }
-.device-table h2 { margin: 6px 0 0; }
 /* 0.16.0: a thin line between the locations of one client */
 /* Of two borders with the same width, a double one is drawn instead of the solid one of the line above. */
 tbody tr.new-place td { border-top: 1px double var(--accent); }
@@ -525,3 +521,16 @@ body.folded nav a .news { position: absolute; top: 3px; right: 4px; }
 .checked summary { cursor: pointer; color: var(--ink2); }
 .checked details .stack { margin-top: 6px; }
 @media (max-width: 860px) { .finding { grid-template-columns: minmax(0, 1fr); gap: 3px; } .timer .bar { flex-wrap: wrap; } }
+
+/* 0.18.0: the first line of a table has the colour of the titles in Basic settings, so that tables are easy to tell apart */
+.tint thead th { background: var(--accent-soft); color: var(--accent-ink); border-bottom: 1px solid var(--line2); padding-top: 5px; padding-bottom: 5px; }
+.tint thead th .muted { color: inherit; }
+.client-table td.empty { grid-column: 1 / -1; }
+.titled { overflow: hidden; }
+.titled > .block-title { align-items: center; margin: -10px -14px 0; }
+/* Saved backups: the arrow for the older ones */
+.older { display: flex; align-items: center; gap: 10px; padding: 4px 12px; border-top: 1px solid var(--line); position: sticky; left: 0; }
+/* Automatic backups: the log below the timers */
+#timer-log { overflow: hidden; }
+#timer-log > .bar { padding: 6px 12px 6px 8px; }
+#timer-log .scroll { max-height: 60vh; overflow: auto; border-top: 1px solid var(--line); }

@@ -115,7 +115,10 @@ Every feature of mt-overseer 0.4.0, and of its finished local branches, with its
 | Column Location | done (0.14.0) | All tables about several routers |
 | A table of its own for each client | done (0.14.1) | All tables about several routers. The name of the client is above the table, and all tables of a page have the same columns (0.17.0) |
 | Automatic backups by day, week or month, with a number of copies for each router | done (0.17.0) | **Automatic backups**. At most 10. Only their own oldest copies are deleted |
-| Security check of a router | done (0.17.0) | **Security check**. Only with a button, changes nothing |
+| Log of the automatic backups, made or not made for each router | done (0.18.0) | **Automatic backups**, below the timers. **Forget** empties and closes it. A failed backup is not repeated by itself |
+| Security check of a router | done (0.17.0) | **Security check**. Only with a button, changes nothing. **Forget** closes a result (0.18.0) |
+| Coloured first line in tables | done (0.18.0) | All tables about routers, Updates and backups, Log, Webpage users |
+| Newest 15 saved backups, older ones behind an arrow | done (0.18.0) | **Updates and backups**, 35 more with each click |
 | Firewall address lists | done (0.9.0) | **Firewall**, tab **Address lists** |
 | NAT rules: add, edit, move, disable, remove | done (0.11.0, only shown in 0.10.0) | **Firewall**, tab **NAT** |
 | Routes: add, edit, disable, remove | done (0.11.0, only shown in 0.10.0) | **DHCP, DNS & Routes**, tab **Routes** |

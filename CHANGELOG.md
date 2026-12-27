@@ -3,6 +3,15 @@
 All published and unpublished versions of MikroTik Web Overseer (`mt-web`), newest first.
 Made from `packaging/debian/changelog` by `packaging/changelog-md.sh`. Do not edit by hand.
 
+## 0.18.0 (2026-12-27)
+
+- The first line of the tables has a colour, like the titles in Basic settings, so that tables are easy to tell apart: on all pages with tables about routers, in the list of the Overview, in Updates and backups, Log, Webpage users, and the title of the card SI address list.
+- Updates and backups: Saved backups shows the newest 15. An arrow below the list shows 35 older ones with each click.
+- Automatic backups: a Log below the timers says for each router whether its backup was made, and if not, why. Forget empties and closes it, together with the last results. No backup is deleted by that.
+- Automatic backups: a router that failed is no longer tried again after 10 minutes. The next try is the next time of the plan, or Run now.
+- Security check: Forget closes the result of one router, Forget all those of all routers.
+- WiFi and LTE: all tables of a tab have the same columns, equally wide and exactly below each other, also Registered devices. The column Last activity is gone.
+
 ## 0.17.0 (2026-12-27)
 
 - New page Automatic backups, under This webpage: up to 10 timers, each once or repeating by days, weeks or months, at a time you choose, for all or only some routers. Each timer has its own number of .rsc and .backup copies that the server keeps for each router. A copy that arrived safely replaces the oldest one. Backups made by hand or before an update are never deleted by itself.

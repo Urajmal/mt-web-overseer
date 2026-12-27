@@ -24,6 +24,7 @@ const ICONS = {
   key: 'M8 19a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM11 12l8-8M16 7l3 3M13.500 9.500l2 2',
   gauge: 'M4 18a9 9 0 1 1 16 0M12 14l4-5M12 15a1 1 0 1 0 0-2 1 1 0 0 0 0 2z',
   folder: 'M3 6h6l2 2.500h10V19H3z',
+  more: 'M6 9l6 6 6-6', less: 'M6 15l6-6 6 6',
   plus: 'M12 5v14M5 12h14', edit: 'M4 20h4L19 9l-4-4L4 16zM13 7l4 4', trash: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5',
   up: 'M12 19V5M6 11l6-6 6 6', down: 'M12 5v14M6 13l6 6 6-6', power: 'M12 3v8M6.500 6.500a8 8 0 1 0 11 0',
   play: 'M7 4l12 8-12 8z', lock: 'M6 11h12v9H6zM8.500 11V8a3.500 3.500 0 0 1 7 0v3', get: 'M12 4v11M7 11l5 5 5-5M5 20h14',
@@ -49,13 +50,13 @@ const NAMES = {
   'factory-software': 'Factory version', 'build-time': 'RouterOS built', 'bad-blocks': 'Bad blocks', 'write-sect-since-reboot': 'Sectors written since restart', 'write-sect-total': 'Sectors written in total',
   connected: 'Connection', 'tunnel-address': 'Tunnel address', 'public-key': 'Public key', 'last-handshake': 'Last handshake', 'current-endpoint-address': 'Connected from', rx: 'Received', tx: 'Sent',
   group: 'Group', policy: 'Rights', via: 'Through', when: 'Logged in since', 'last-logged-in': 'Last login',
-  ssid: 'SSID', 'last-ip': 'Last IP address', signal: 'Signal', 'vlan-id': 'VLAN ID', 'last-activity': 'Last activity', 'tx-rate': 'Send rate', 'rx-rate': 'Receive rate',
+  ssid: 'SSID', 'last-ip': 'Last IP address', signal: 'Signal', 'vlan-id': 'VLAN ID', 'tx-rate': 'Send rate', 'rx-rate': 'Receive rate',
   timeout: 'Expires in', 'current-tagged': 'Tagged now', 'current-untagged': 'Untagged now',
 };
 const NUMERIC = new Set(['distance', 'packets', 'bytes', 'rx', 'tx', 'size', 'run-count', 'pvid', 'vlan-id', 'mtu']);
-const TIGHT = new Set(['mac-address', 'address', 'since', 'last-started', 'next-run', 'last-modified', 'creation-time', 'interval', 'name', 'last-handshake', 'last-logged-in', 'when', 'signal', 'uptime', 'last-activity']);
+const TIGHT = new Set(['mac-address', 'address', 'since', 'last-started', 'next-run', 'last-modified', 'creation-time', 'interval', 'name', 'last-handshake', 'last-logged-in', 'when', 'signal', 'uptime']);
 
-const state = { full: false, admin: false, size: localStorage.getItem('cards') || 'large', user: '', sections: [], clients: [], devices: [], tab: {}, filter: '', answers: '', traffic: new Map(), polled: {}, v6: new Set(), picked: new Set(), client: '', needs: false, type: '', same: '' };
+const state = { full: false, admin: false, size: localStorage.getItem('cards') || 'large', user: '', sections: [], clients: [], devices: [], tab: {}, filter: '', answers: '', traffic: new Map(), polled: {}, v6: new Set(), picked: new Set(), client: '', needs: false, type: '', same: '', older: 0 };
 let visit = 0; // grows with every navigation, so late answers for an old view are dropped
 
 // ---- small helpers ----
@@ -519,16 +520,14 @@ function tableView(t, results) {
   // Columns that are empty everywhere only take space.
   const used = (rows) => t.columns.filter((c, i) => i < (t.always ?? 2) || rows.some((x) => x.row[c]));
   const allCols = used(all);
-  const colsOf = (device) => (t.each ? used(all.filter((x) => x.device === device)) : allCols);
-  const right = (c) => (NUMERIC.has(c) ? 'r num' : TIGHT.has(c) ? 'tight' : '');
+  const right = (c) => (NUMERIC.has(c) ? (t.even ? 'num tight' : 'r num') : TIGHT.has(c) ? 'tight' : '');
   const lines = all.map(({ device, row, rows, i }) => {
-    const cols = colsOf(device);
     const live = t.live && liveCells(device, row.name);
     const tr = h('tr', { class: row.disabled === 'true' ? 'off' : row.connected === 'true' ? 'connected' : '' },
       t.left && state.full && h('td', { class: 'tools left' }, tools(t, device, row, rows)),
       merged && [h('td', { class: 'muted' }, place(device)), h('td', { class: 'tight' }, badge(deviceName(device), 'accent'))],
       t.ordered && h('td', { class: 'r num muted' }, i + 1),
-      cols.map((c, n) => h('td', { class: right(c) }, cell(t, row, c),
+      allCols.map((c, n) => h('td', { class: right(c) }, cell(t, row, c),
         n === 0 && row.disabled === 'true' && [' ', badge('disabled')],
         n === 0 && row.dynamic === 'true' && [' ', h('span', { class: 'badge', title: 'Created by the router itself' }, 'dynamic')])),
       live, !t.left && h('td', { class: 'tools' }, tools(t, device, row, rows)));
@@ -537,28 +536,29 @@ function tableView(t, results) {
   });
   const none = h('td', { class: 'empty', colSpan: 30 });
   const noneRow = h('tr', null, none);
-  const table = (rows, cols = allCols) => h('div', { class: 'card scroll' }, h('table', { class: cols.length > 10 ? 'many' : '' },
+  const table = (rows) => h('div', { class: 'card scroll' }, h('table', { class: `tint ${allCols.length > 10 ? 'many' : ''}` },
     h('thead', null, h('tr', null, t.left && state.full && h('th', { 'aria-label': 'Buttons' }), merged && [h('th', null, 'Location'), h('th', null, 'Device')], t.ordered && h('th', { class: 'r' }, '#'),
-      cols.map((c) => h('th', { class: NUMERIC.has(c) ? 'r' : '' }, label(t, c))),
+      allCols.map((c) => h('th', { class: NUMERIC.has(c) && !t.even ? 'r' : '' }, label(t, c))),
       t.live && [h('th', { class: 'r' }, h('span', { class: 'key rx' }), 'Receive'), h('th', { class: 'r' }, h('span', { class: 'key tx' }), 'Transmit'), h('th', null, 'Last 2 minutes')],
       !t.left && h('th', null, h('span', { class: 'muted' }, '')))),
     h('tbody', null, rows)));
   // The tables of all clients stand on the same columns, so that everything is exactly below each other.
-  // Text columns share the free room; numbers of rules, live values and buttons take only what they need.
-  const tracks = [t.left && state.full && 'max-content', merged && 'auto auto', t.ordered && 'max-content', ...allCols.map(() => 'auto'), t.live && 'minmax(84px, max-content) minmax(84px, max-content) max-content', !t.left && 'max-content'];
+  // `even`: all columns are equally wide where there is room. Otherwise text columns share the free room; numbers of rules, live values and buttons take only what they need.
+  const share = t.even ? 'minmax(min-content, 1fr)' : 'auto';
+  const tracks = [t.left && state.full && 'max-content', merged && `${share} ${share}`, t.ordered && 'max-content', ...allCols.map(() => share), t.live && 'minmax(84px, max-content) minmax(84px, max-content) max-content', !t.left && 'max-content'];
   const aligned = h('div', { class: 'aligned' });
   aligned.style.gridTemplateColumns = tracks.filter(Boolean).join(' ');
   // Every client has a table of its own with its name above it. A search hides the tables without a match.
   const ofDevice = ({ device }) => {
     const own = lines.filter((l) => l.device === device);
     const rows = own.length ? own.map((l) => l.tr) : h('tr', null, h('td', { class: 'empty', colSpan: 30 }, t.none));
-    return { own, name: fullName(deviceOf(device)).toLowerCase(), el: h('section', { class: 'device-table' }, several && h('h2', null, fullName(deviceOf(device)), ' ', badge(own.length)), table(rows, colsOf(device))) };
+    return { own, name: fullName(deviceOf(device)).toLowerCase(), el: h('section', { class: 'client-table device-table' }, several && h('h2', null, fullName(deviceOf(device)), ' ', badge(own.length)), table(rows)) };
   };
   // The routers of one location are next to each other, with a thin line before the next location.
   const byPlace = (own) => (t.places ? perClient(own, (l) => place(l.device)).flat() : own);
   const tables = t.each ? good.map(ofDevice) : perClient(lines, (l) => l.client).map(byPlace).map((own) => ({ own,
     el: h('section', { class: 'client-table' }, several && h('h2', null, owner(own[0].device), ' ', badge(own.length)), table(own.map((l) => l.tr))) }));
-  if (!t.each) aligned.append(...tables.map((x) => x.el));
+  aligned.append(...tables.map((x) => x.el));
   const empty = table(noneRow);
   const apply = () => {
     let left = 0;
@@ -585,7 +585,7 @@ function tableView(t, results) {
   return [
     h('div', { class: 'bar' }, search, h('span', { class: 'muted' }, `${all.length} ${all.length === 1 ? 'entry' : 'entries'}${t.columns.includes('connected') ? `, ${all.filter((x) => x.row.connected === 'true').length} connected` : ''}`), h('div', { class: 'grow' }), add),
     t.note && banner('note', t.note),
-    ...(t.each ? tables.map((x) => x.el) : tables.length ? [aligned] : []), empty,
+    ...(tables.length ? [aligned] : []), empty,
   ];
 }
 
@@ -1100,7 +1100,7 @@ function overview(view, mine) {
     const groups = !listed ? [] : state.clients.map((c) => {
       const own = devices.filter((d) => d.client === c.id);
       const n = h('span', { class: 'muted' });
-      const body = h('div', { class: 'card scroll' }, h('table', { class: 'router-list' }, h('colgroup', null, LIST_COLS.map((k) => h('col', { class: `c-${k}` }))), h('thead', null, h('tr', null, LIST_HEAD.map((x) => h('th', null, x)))), h('tbody', null, own.map((d) => slots.get(d.id)))));
+      const body = h('div', { class: 'card scroll' }, h('table', { class: 'router-list tint' }, h('colgroup', null, LIST_COLS.map((k) => h('col', { class: `c-${k}` }))), h('thead', null, h('tr', null, LIST_HEAD.map((x) => h('th', null, x)))), h('tbody', null, own.map((d) => slots.get(d.id)))));
       return { own, n, el: h('section', { class: 'client' }, clientHeading(c, state.devices.filter((d) => d.client === c.id), n), own.length ? body : '') };
     });
     const search = h('input', { type: 'search', placeholder: 'Search name, client, location, model', 'aria-label': 'Search routers', value: state.filter, oninput: () => { state.filter = search.value; after(); } });
@@ -1335,6 +1335,10 @@ function removeBackup(f, done) {
   });
 }
 
+/** The list of saved backups starts with the newest ones. Each click on the arrow shows some older ones. */
+const NEWEST = 15;
+const OLDER = 35;
+
 async function updatesView(view, mine) {
   const devices = inView();
   const files = h('div');
@@ -1416,13 +1420,25 @@ async function updatesView(view, mine) {
       const last = v.files.find((f) => f.device === id);
       el.replaceChildren(last ? when(last.time) : h('span', { class: 'muted' }, 'none on this server'));
     }
+    const body = h('tbody');
+    const more = h('div', { class: 'older' });
+    const line = (f) => h('tr', null, h('td', { class: 'tight' }, badge(deviceName(f.device) === f.device ? f['device-name'] : deviceName(f.device), 'accent')), h('td', null, f['client-name']),
+      h('td', { class: 'tight' }, when(f.time)), h('td', null, f.kind === 'rsc' ? 'RSC' : 'BACKUP', f.timer && [' ', badge('automatic')]), h('td', null, f.name), h('td', { class: 'num tight' }, bytes(String(f.size))),
+      h('td', { class: 'tools' }, state.full && [iconButton(`Download ${f.name}`, 'get', (e) => saveBlob(`backups/${f.id}`, f.name, e.currentTarget)), iconButton(`Remove ${f.name}`, 'trash', () => removeBackup(f, loadFiles), 'del')]));
+    const paintFiles = () => {
+      const seen = Math.min(shown.length, NEWEST + state.older);
+      const left = shown.length - seen;
+      body.replaceChildren(...(shown.length ? shown.slice(0, seen).map(line) : [h('tr', null, h('td', { class: 'empty', colSpan: 7 }, 'No backups on this server yet'))]));
+      const go = (n) => () => { state.older = n; paintFiles(); };
+      more.hidden = shown.length <= NEWEST;
+      more.replaceChildren(...[left > 0 && button(`Show ${Math.min(left, OLDER)} older`, 'more', go(state.older + OLDER), 'ghost'), state.older > 0 && button('Hide older', 'less', go(0), 'ghost'),
+        h('span', { class: 'muted' }, `newest ${seen} of ${shown.length}`)].filter(Boolean));
+    };
+    paintFiles();
     files.replaceChildren(
       h('div', { class: 'bar' }, h('h2', null, 'Saved backups'), h('span', { class: 'muted' }, `All backups use ${bytes(String(v.bytes))} on this server, in ${v.folder}. Only automatic backups delete their own oldest copies.`)),
-      h('div', { class: 'card scroll' }, h('table', { id: 'saved' }, h('thead', null, h('tr', null, ['Device', 'Client', 'Saved', 'Kind', 'File', 'Size', ''].map((x) => h('th', null, x)))),
-        h('tbody', null, shown.length ? shown.map((f) => h('tr', null, h('td', { class: 'tight' }, badge(deviceName(f.device) === f.device ? f['device-name'] : deviceName(f.device), 'accent')), h('td', null, f['client-name']),
-          h('td', { class: 'tight' }, when(f.time)), h('td', null, f.kind === 'rsc' ? 'RSC' : 'BACKUP', f.timer && [' ', badge('automatic')]), h('td', null, f.name), h('td', { class: 'num tight' }, bytes(String(f.size))),
-          h('td', { class: 'tools' }, state.full && [iconButton(`Download ${f.name}`, 'get', (e) => saveBlob(`backups/${f.id}`, f.name, e.currentTarget)), iconButton(`Remove ${f.name}`, 'trash', () => removeBackup(f, loadFiles), 'del')])))
-          : h('tr', null, h('td', { class: 'empty', colSpan: 7 }, 'No backups on this server yet'))))));
+      h('div', { class: 'card scroll' }, h('table', { id: 'saved', class: 'tint' }, h('thead', null, h('tr', null, ['Device', 'Client', 'Saved', 'Kind', 'File', 'Size', ''].map((x) => h('th', null, x)))),
+        body), more));
   };
   const row = (d) => {
     const note = h('div', { class: 'stack' });
@@ -1460,7 +1476,7 @@ async function updatesView(view, mine) {
     queue,
     h('div', { class: 'bar' }, h('span', { class: 'muted' }, state.full ? 'Tick routers to update several, one after another.' : 'Tick routers to check only these.'), h('div', { class: 'grow' }), h('div', { class: 'segmented answers' }, needs), tickAll('#routers input[type=checkbox]'), checkAll, state.full ? updateAll : ''),
     h('p', { class: 'muted' }, 'RSC is a readable export of the settings. BACKUP is a full copy for the same router. Both stay on the router, and from RouterOS 7.13 on they are also copied to this server.'),
-    h('div', { class: 'card scroll' }, h('table', { id: 'routers' }, h('thead', null, h('tr', null, ['Device', 'Location', 'Updates', '', 'Last backup here', ''].map((x) => h('th', null, x)))),
+    h('div', { class: 'card scroll' }, h('table', { id: 'routers', class: 'tint' }, h('thead', null, h('tr', null, ['Device', 'Location', 'Updates', '', 'Last backup here', ''].map((x) => h('th', null, x)))),
       h('tbody', null, rows.length ? [rows, allCurrent] : h('tr', null, h('td', { class: 'empty', colSpan: 6 }, state.devices.length ? 'No routers in this choice of filters' : 'No routers yet. Add them on the Overview'))))), files);
   await Promise.all([loadUpdates(), loadFiles()]);
   repeat(2000, loadUpdates);
@@ -1962,7 +1978,7 @@ async function basicView(view, mine) {
         block('Cloud', 'IP > Cloud', ['Name', 'Status', 'Update interval', 'DNS name'], switchLine('Cloud DDNS', 'cloud', (v) => v.cloud && v.cloud.on, { title: 'Cloud', more: () => ({ interval: interval.value.trim() }), cells: [h('td', null, interval), cloudName] })),
         block('LEDs', 'System > LEDs', ['Name', 'Status', ['']], switchLine('All LEDs', 'leds', (v) => v.leds, { title: 'all LEDs', cells: about('Disable turns them off at once. Some models keep a few on') })),
         identityBlock)),
-    h('section', { class: 'card part' }, h('div', { class: 'bar' }, h('h2', null, 'SI address list'), h('span', { class: 'muted' }, 'System > Scripts and Scheduler'), h('div', { class: 'grow' }), reset, wordy('Push', ['script'], 'small')),
+    h('section', { class: 'card part titled' }, h('div', { class: 'bar block-title' }, h('h2', null, 'SI address list'), h('span', { class: 'muted' }, 'System > Scripts and Scheduler'), h('div', { class: 'grow' }), reset, wordy('Push', ['script'], 'small')),
       h('p', { class: 'muted' }, 'Fills the firewall list si_ipv4 every 7 days at 03:00.'), script.el),
     h('div', { class: 'bar' }, h('span', { class: 'muted' }, 'Push all: NTP client, Logging and SI address list'), h('div', { class: 'grow' }), wordy('Push all', ['ntp', 'logging', 'script'], 'primary')), box);
   if (!state.full) view.prepend(banner('note', 'Your user has the group read, so nothing can be changed here. Tick a router to see its settings.'));
@@ -2238,7 +2254,7 @@ async function usersView(view, mine) {
   repeat(10000, log.load);
   view.replaceChildren(
     h('div', { class: 'bar' }, h('span', { class: 'muted' }, 'These users can log in to this webpage. They are not users of your routers.'), h('div', { class: 'grow' }), button('Add user', 'plus', add, 'primary')),
-    h('div', { class: 'card scroll' }, h('table', { id: 'users' }, h('thead', null, h('tr', null, ['Username', 'Group', 'Routers', ''].map((x) => h('th', null, x)))), list)),
+    h('div', { class: 'card scroll' }, h('table', { id: 'users', class: 'tint' }, h('thead', null, h('tr', null, ['Username', 'Group', 'Routers', ''].map((x) => h('th', null, x)))), list)),
     log.el,
     h('div', { class: 'card part' }, h('dl', { class: 'left' }, Object.values(GROUPS).map(([k, v]) => [h('dt', null, k), h('dd', null, v)]),
       h('dt', null, 'Webpage settings'), h('dd', null, `${ADMIN_TEXT}. Only for the group full`),
@@ -2307,7 +2323,7 @@ function userLog(mine) {
       pick('User', who), pick('Show', kind), pick('From', from), pick('To', to),
       button('Show all', null, () => { for (const x of [who, kind, from, to]) x.value = ''; return load(); }, 'small')),
     problem,
-    h('div', { class: 'scroll' }, h('table', { class: 'log' }, h('thead', null, h('tr', null, ['Time', 'User', 'What', 'Router', 'Details', 'Result'].map((x) => h('th', null, x)))), body)),
+    h('div', { class: 'scroll' }, h('table', { class: 'log tint' }, h('thead', null, h('tr', null, ['Time', 'User', 'What', 'Router', 'Details', 'Result'].map((x) => h('th', null, x)))), body)),
     h('p', { class: 'muted' }, 'Times are in the time zone of this computer. These lines are part of the Log of this webpage, and the number of lines it keeps is chosen there.'));
   /** Only one user: what this user did, and what others did to this user. */
   const of = (name) => {
@@ -2607,11 +2623,10 @@ async function timersView(view, mine) {
   });
   const result = (t) => {
     const l = t.last;
-    if (!l?.time) return 'not yet';
+    if (!l?.time) return 'none';
     const total = l.ok + l.failed.length;
     return h('div', { class: 'stack' }, h('div', null, l.error ? badge('not finished', 'bad', 'alert') : l.failed.length ? badge(`${l.failed.length} of ${total} failed`, 'bad', 'close') : l.end ? badge(`${l.ok} saved`, 'good', 'check') : badge('running…', 'accent'),
-      ' ', h('span', { class: 'muted' }, when(l.time)), l.error && h('div', null, l.error)),
-      l.failed.length > 0 && h('ul', null, l.failed.map((f) => h('li', null, h('strong', null, fullName(deviceOf(f.device)) || f.name), `: ${f.error}`))));
+      ' ', h('span', { class: 'muted' }, when(l.time)), l.error ? h('div', null, l.error) : l.failed.length > 0 && h('div', { class: 'muted' }, 'The reason is in the Log below')));
   };
   const card = (t) => {
     const names = t.routers?.map((id) => deviceOf(id)).filter((d) => d.id);
@@ -2625,8 +2640,41 @@ async function timersView(view, mine) {
         line('Routers', names ? h('span', { title: names.map(fullName).join('\n') }, `${names.length}: ${names.slice(0, 4).map((d) => d.name).join(', ')}${names.length > 4 ? ', …' : ''}`) : 'all, also new ones'),
         line('Keeps', `${copies} of each router`), line('Copies here', String(t.copies)), line('Last run', result(t))));
   };
+  // The log below the timers: for each router, whether its backup was made. Forget empties and closes it, and the next backup opens it again.
+  const lines = h('tbody');
+  const count = h('span', { class: 'muted' });
+  const table = h('div', { class: 'scroll' }, h('table', { class: 'log tint' }, h('thead', null, h('tr', null, ['Time', 'Automatic backup', 'Client', 'Router', 'Backup', 'Details'].map((x) => h('th', null, x)))), lines));
+  let open = true;
+  let written = null;
+  const fold = iconButton('Close the log', 'less', () => { open = !open; paintFold(); });
+  const paintFold = () => {
+    const some = lines.childNodes.length > 0;
+    table.hidden = !open || !some;
+    fold.disabled = !some;
+    fold.replaceChildren(icon(table.hidden ? 'more' : 'less'));
+    fold.title = table.hidden ? 'Open the log' : 'Close the log';
+    fold.setAttribute('aria-label', fold.title);
+    fold.setAttribute('aria-expanded', String(!table.hidden));
+  };
+  const forget = button('Forget', 'trash', () => act(forget, 'DELETE', 'timers/log').then(() => { forget.disabled = !lines.childNodes.length; }), 'small');
+  forget.title = 'Empties this log and the last results. The backups and the timers stay';
+  const log = h('section', { class: 'card', id: 'timer-log' }, h('div', { class: 'bar' }, fold, h('h2', null, 'Log'), count, h('div', { class: 'grow' }), forget), table);
+  const paintLog = (all) => {
+    const key = JSON.stringify(all);
+    if (key === written) return;
+    if (!lines.childNodes.length) open = true;
+    written = key;
+    const bad = all.filter((l) => !l.ok).length;
+    count.textContent = all.length ? `${all.length - bad} made, ${bad} not made` : 'Empty. The next backup is written here';
+    lines.replaceChildren(...all.map((l) => h('tr', null, h('td', { class: 'tight' }, new Date(l.time * 1000).toLocaleString()), h('td', null, l.name), h('td', null, l.client ?? ''),
+      h('td', null, l.device ? [deviceOf(l.device).name ?? l['device-name'], deviceOf(l.device).location].filter(Boolean).join(' - ') : ''),
+      h('td', { class: 'tight' }, l.ok ? badge('made', 'good', 'check') : badge('not made', 'bad', 'close')), h('td', { class: l.ok ? '' : 'bad-text' }, l.text))));
+    forget.disabled = !all.length;
+    paintFold();
+  };
   function show(v) {
     if (mine !== visit) return;
+    paintLog(v.log);
     const key = JSON.stringify(v.timers);
     if (key === shown && clock === v['now-text']) return;
     clock = v['now-text'];
@@ -2640,10 +2688,10 @@ async function timersView(view, mine) {
   }
   await load();
   if (mine !== visit) return;
-  view.replaceChildren(head, list,
+  view.replaceChildren(head, list, log,
     h('div', { class: 'card part' }, h('ul', null,
       ['The copies are under Updates and backups > Saved backups. The files are deleted on the router again, so its memory does not fill up.',
-        'A router that fails gets a second try after 10 minutes. A backup that this server missed while it was off is made as soon as it runs again.',
+        'A router that fails is written into the Log and not tried again until the next time of the plan, or Run now. A backup that this server missed while it was off is made as soon as it runs again.',
         'Routers need RouterOS 7.13 or newer. Older ones cannot hand over larger files.',
         'Wrong time? On the server: sudo timedatectl set-timezone Europe/Ljubljana, then sudo systemctl restart mt-web.'].map((x) => h('li', null, x)))));
   repeat(2000, load);
@@ -2666,7 +2714,12 @@ function securityView(view) {
   const paint = (d) => {
     const { badges, body } = parts.get(d.id);
     const r = state.security.get(d.id);
-    if (!r) return badges.replaceChildren(h('span', { class: 'muted' }, 'not checked yet'));
+    forgets.get(d.id).hidden = !r;
+    forgetAll.disabled = !state.security.size;
+    if (!r) {
+      body.replaceChildren();
+      return badges.replaceChildren(h('span', { class: 'muted' }, 'not checked yet'));
+    }
     if (r.error) {
       badges.replaceChildren(badge('failed', 'bad', 'close'));
       return body.replaceChildren(errorBanner(r));
@@ -2685,14 +2738,16 @@ function securityView(view) {
     paint(d);
   });
   const buttons = new Map(devices.map((d) => [d.id, button('Check', 'shield', () => check(d, buttons.get(d.id)), 'small')]));
+  const forgets = new Map(devices.map((d) => [d.id, button('Forget', 'close', () => { state.security.delete(d.id); paint(d); }, 'small')]));
+  const forgetAll = button('Forget all', 'trash', () => { state.security.clear(); devices.forEach(paint); });
   const everything = button('Check all', 'shield', () => busy(everything, async () => {
     const todo = [...devices];
     await Promise.all(Array.from({ length: 6 }, async () => { for (let d = todo.shift(); d; d = todo.shift()) await check(d, buttons.get(d.id)); }));
   }), 'primary');
   view.replaceChildren(
-    h('div', { class: 'bar' }, h('span', { class: 'muted' }, 'Reads the settings of a router and shows what is weak. It starts only with a button, and changes nothing.'), h('div', { class: 'grow' }), everything),
+    h('div', { class: 'bar' }, h('span', { class: 'muted' }, 'Reads the settings of a router and shows what is weak. It starts only with a button, and changes nothing.'), h('div', { class: 'grow' }), forgetAll, everything),
     ...perClient(devices, (d) => d.client).map((own) => h('section', { class: 'client-cards' }, h('h2', null, clientName(own[0])), own.map((d) =>
-      h('section', { class: 'card part checked', 'data-id': d.id }, h('div', { class: 'bar' }, h('h3', null, [d.name, d.location].filter(Boolean).join(' - ')), parts.get(d.id).badges, h('div', { class: 'grow' }), buttons.get(d.id)), parts.get(d.id).body)))),
+      h('section', { class: 'card part checked', 'data-id': d.id }, h('div', { class: 'bar' }, h('h3', null, [d.name, d.location].filter(Boolean).join(' - ')), parts.get(d.id).badges, h('div', { class: 'grow' }), forgets.get(d.id), buttons.get(d.id)), parts.get(d.id).body)))),
     h('p', { class: 'muted' }, 'A help, not a guarantee: conditions such as address lists and limits are not all followed, and services in containers or port forwards are not tested.'));
   devices.forEach(paint);
 }
@@ -2865,7 +2920,7 @@ function logView(view, mine) {
   search.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(load, 250); });
   only.addEventListener('change', load);
   view.replaceChildren(h('div', { class: 'bar' }, search, h('label', { class: 'pick', htmlFor: only.id }, only, 'Only problems'), count, size.el, iconButton('Download the last 1000 lines as a text file', 'get', (e) => busy(e.currentTarget, saveLog))), problem,
-    h('div', { class: 'card scroll' }, h('table', { class: 'log' }, h('thead', null, h('tr', null, ['Time', 'User', 'Client', 'Device', 'Action', 'Details', 'Result'].map((x) => h('th', null, x)))), body)));
+    h('div', { class: 'card scroll' }, h('table', { class: 'log tint' }, h('thead', null, h('tr', null, ['Time', 'User', 'Client', 'Device', 'Action', 'Details', 'Result'].map((x) => h('th', null, x)))), body)));
   return load();
 }
 
