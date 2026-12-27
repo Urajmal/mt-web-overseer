@@ -1,10 +1,11 @@
 # Opens the demo in headless Edge, runs the steps in ui-check.js and saves a screenshot after each.
 # Usage: powershell -ExecutionPolicy Bypass -File tests\ui-check.ps1     (after: cargo build --release)
 #        -Until 02-interfaces   stops after that step, for a quick look (the download is then not compared)
-param([int]$Port = 8497, [string]$Until = "")
+#        -Steps ui-new          runs the steps of ui-new.js instead, with a demo and a folder of its own, so it can run next to the others
+param([int]$Port = 8497, [string]$Until = "", [string]$Steps = "ui-check")
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
-$out = Join-Path $root 'target\ui'
+$out = Join-Path $root $(if ($Steps -eq 'ui-check') { 'target\ui' } else { "target\$Steps" })
 $edgeProfile = Join-Path $out 'profile'
 New-Item -ItemType Directory -Force $out, $edgeProfile, (Join-Path $out 'downloads') | Out-Null
 Get-ChildItem $out -Filter *.png | Remove-Item
@@ -56,7 +57,7 @@ try {
       } until ($task.Result.EndOfMessage)
       $msg = [Text.Encoding]::UTF8.GetString($stream.ToArray()) | ConvertFrom-Json
       if ($msg.method -eq 'Runtime.exceptionThrown') { $script:problems += $msg.params.exceptionDetails.exception.description }
-      if ($msg.method -eq 'Log.entryAdded' -and $msg.params.entry.level -eq 'error' -and $msg.params.entry.text -notmatch 'status of (502|409|401)' -and -not ($msg.params.entry.text -match 'status of 400' -and $msg.params.entry.url -match '/api/(os|import)$')) { $script:problems += "$($msg.params.entry.text) $($msg.params.entry.url)" }
+      if ($msg.method -eq 'Log.entryAdded' -and $msg.params.entry.level -eq 'error' -and $msg.params.entry.text -notmatch 'status of (502|409|401)' -and -not ($msg.params.entry.text -match 'status of 400' -and $msg.params.entry.url -match '/api/(os|import|timers)$')) { $script:problems += "$($msg.params.entry.text) $($msg.params.entry.url)" }
       if ($msg.id -eq $script:id) {
         if ($msg.error) { throw "$method : $($msg.error.message)" }
         return $msg.result
@@ -75,8 +76,8 @@ try {
   Send-Cdp 'Page.navigate' @{ url = "https://127.0.0.1:$Port/" } | Out-Null
   Start-Sleep -Seconds 1
 
-  $parts = [regex]::Split((Get-Content -Raw (Join-Path $PSScriptRoot 'ui-check.js')), '(?m)^//# ')
-  $helpers = $parts[0]
+  $parts = [regex]::Split((Get-Content -Raw (Join-Path $PSScriptRoot "$Steps.js")), '(?m)^//# ')
+  $helpers = [regex]::Split((Get-Content -Raw (Join-Path $PSScriptRoot 'ui-check.js')), '(?m)^//# ')[0]
   $password = [regex]::Match((Get-Content -Raw $outFile), 'Password: (\S+)').Groups[1].Value
   if (-not $password) { throw 'The demo printed no password' }
   foreach ($part in $parts[1..($parts.Length - 1)]) {
@@ -92,7 +93,7 @@ try {
     if ($name -eq $Until) { break }
   }
   if ($script:problems) { $failed = $true; Write-Output 'Errors in the browser console:'; $script:problems | Select-Object -Unique }
-  if ($Until) { return }
+  if ($Until -or $Steps -ne 'ui-check') { return }
   # The simulated backup has 70001 bytes: byte i is (i * 7 + i / 256) modulo 256.
   $file = Join-Path $out 'downloads\daily.backup'
   $data = if (Test-Path $file) { [IO.File]::ReadAllBytes($file) } else { @() }

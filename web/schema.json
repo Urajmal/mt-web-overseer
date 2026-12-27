@@ -194,6 +194,8 @@
  {"key":"updates","title":"Updates and backups","icon":"get","tables":[]},
  {"key":"basic","title":"Basic settings","icon":"gear","tables":[]},
  {"key":"log","title":"Log","icon":"list","tables":[]},
+ {"key":"timers","title":"Automatic backups","icon":"clock","page":true,"tables":[]},
+ {"key":"security","title":"Security check","icon":"shield","page":true,"tables":[]},
  {"key":"site","title":"Webpage certificate","icon":"lock","page":true,"tables":[]},
  {"key":"users","title":"Webpage users","icon":"users","page":true,"tables":[]},
  {"key":"export","title":"Export and import","icon":"swap","page":true,"tables":[]},

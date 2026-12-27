@@ -3,6 +3,13 @@
 All published and unpublished versions of MikroTik Web Overseer (`mt-web`), newest first.
 Made from `packaging/debian/changelog` by `packaging/changelog-md.sh`. Do not edit by hand.
 
+## 0.17.0 (2026-12-27)
+
+- New page Automatic backups, under This webpage: up to 10 timers, each once or repeating by days, weeks or months, at a time you choose, for all or only some routers. Each timer has its own number of .rsc and .backup copies that the server keeps for each router. A copy that arrived safely replaces the oldest one. Backups made by hand or before an update are never deleted by itself.
+- Automatic backups: Run now, on and off, the result of the last run, and a second try after 10 minutes for a router that failed. The files are deleted on the router again, so its memory does not fill up.
+- New page Security check, under This webpage. It runs only with a button and changes nothing. It looks at the user admin, IP services and their default ports, DNS and the router itself from the internet, the order of the firewall rules, TCP SynCookies, the RouterOS version, neighbor discovery, MAC access, UPnP, proxies and more, and says what to do.
+- Tables about several routers no longer have the column Client. The name of the client stands above each table, and all tables of a page have their columns at exactly the same place.
+
 ## 0.16.0 (2026-12-27)
 
 - Users: new tab Replace admin user. It makes a new administrator on a router, tests the new login, and only then changes the username and password in the device settings of this page. The new password is shown once. The old user stays on the router until you disable it.

@@ -76,7 +76,7 @@ The first time, the browser warns "Your connection isn't private", because the c
 sudo -u mt-web mt-web fingerprint
 ```
 
-**You should see** the login page of **MikroTik Web Overseer**. Log in with the username and password from step 2. The top of the menu shows your name, and the block **This webpage** at the end of the menu has **Webpage users** and **About and updates**.
+**You should see** the login page of **MikroTik Web Overseer**. Log in with the username and password from step 2. The top of the menu shows your name, and the block **This webpage** at the end of the menu has, among others, **Automatic backups**, **Security check**, **Webpage users** and **About and updates**.
 
 ## Step 4. Add a webpage user for another person
 

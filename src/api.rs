@@ -11,9 +11,11 @@ use crate::queue::Queue;
 use crate::release::Updater;
 use crate::routercert;
 use crate::secure;
+use crate::security;
 use crate::site::Site;
 use crate::status::Status;
 use crate::store::{Customer, Data, Device, Proto, Store, KINDS};
+use crate::timers::Timers;
 use crate::upload::{self, MAX_UPLOAD};
 use crate::wifi;
 use serde_json::{json, Map, Value};
@@ -43,7 +45,9 @@ pub struct App {
     answer: Duration,
     pub(crate) limits: Limits,
     pub(crate) log: Log,
-    shelf: Shelf,
+    pub(crate) shelf: Shelf,
+    /// The automatic backups.
+    pub(crate) timers: Timers,
     /// Routers with a job that nothing else may disturb, and what it is.
     pub(crate) jobs: Mutex<HashMap<String, String>>,
     pub(crate) queue: Queue,
@@ -121,11 +125,11 @@ pub(crate) fn list(v: &Value) -> impl Iterator<Item = &Value> {
 }
 
 /// Sections only for users with the webpage settings ("Webpage admin").
-const ADMIN_ONLY: [&str; 4] = ["site", "users", "export", "os"];
+const ADMIN_ONLY: [&str; 5] = ["timers", "site", "users", "export", "os"];
 
 /// What only users with the webpage settings may do: it concerns all routers or the server itself.
 fn admin_only(method: &str, parts: &[&str]) -> bool {
-    matches!(parts, ["users", ..] | ["site", ..] | ["export", ..] | ["import", ..] | ["os", ..] | ["settings"] | ["hub"] | ["clients", ..])
+    matches!(parts, ["users", ..] | ["site", ..] | ["export", ..] | ["import", ..] | ["os", ..] | ["timers", ..] | ["settings"] | ["hub"] | ["clients", ..])
         || (method == "POST" && matches!(parts, ["about", _]))
 }
 
@@ -135,7 +139,7 @@ fn may_read(method: &str, parts: &[&str]) -> bool {
     matches!(
         (method, parts),
         ("GET", ["session" | "info" | "cards" | "updates" | "backups" | "log" | "traffic" | "basic" | "about"] | ["basic", "now"] | ["rows", _])
-            | ("POST", ["logout" | "check"] | ["updates", "check"])
+            | ("POST", ["logout" | "check" | "security"] | ["updates", "check"])
     )
 }
 
@@ -186,6 +190,7 @@ impl App {
             limits: config.limits.clone(),
             log,
             shelf: Shelf::open(&config.data)?,
+            timers: Timers::open(&config.data)?,
             jobs: Mutex::default(),
             status: Status::open(&config.data, &config.limits),
             schema: serde_json::from_str(SCHEMA).expect("schema.json"),
@@ -223,6 +228,7 @@ impl App {
                 // Once a second, so that the log has the right time of an automatic logout.
                 if rounds % 4 == 0 {
                     app.log_events();
+                    app.start_due_timers();
                 }
                 rounds = rounds.wrapping_add(1);
                 if !app.demo && app.updater.due(app.limits.release_check) {
@@ -486,6 +492,19 @@ impl App {
                 let e = self.shelf.remove(id)?;
                 self.log.add(json!({"action": "backup deleted from this server", "client": e["client-name"], "device": e["device-name"], "notes": [e["name"]], "result": "ok"}));
                 ok(json!({}))
+            }
+            ("GET", ["timers"]) => ok(self.timers_view()),
+            ("POST", ["timers"]) => ok(self.save_timer(None, &body)?),
+            ("PUT", ["timers", id]) => ok(self.save_timer(Some(id), &body)?),
+            ("DELETE", ["timers", id]) => ok(self.remove_timer(id)?),
+            ("POST", ["timers", id, "run"]) => ok(self.run_timer(id)?),
+            ("POST", ["timers", id, "switch"]) => {
+                let Some(on) = body["on"].as_bool() else { return fail(400, "input", "Say whether to turn it on or off") };
+                ok(self.switch_timer(id, on)?)
+            }
+            ("POST", ["security"]) => {
+                let (device, client) = self.device(text(&body, "device"))?;
+                ok(security::check(&client, &device, &self.status.update_of(&device.id))?)
             }
             ("POST", ["check"]) => ok(self.check(text(&body, "device"))?),
             ("GET", ["log"]) => {
@@ -1361,9 +1380,9 @@ impl App {
     /// One file, saved on the router and copied here if the version allows it. Logged either way.
     pub(crate) fn back_up(&self, d: &Device, c: &Client, kind: Kind) -> Res<Value> {
         let client = self.client_name(&d.client);
-        let result = backup::make(c, kind, &self.limits).and_then(|m| match m.data {
+        let result = backup::make(c, kind, &self.limits, true).and_then(|m| match m.data {
             Some(data) => {
-                let e = self.shelf.keep(d, &client, kind, &m.file, &data)?;
+                let e = self.shelf.keep(d, &client, kind, &m.file, &data, None)?;
                 Ok(json!({"copied": true, "text": format!("{} is on the router and on this server ({} bytes)", m.file, data.len()), "entry": e}))
             }
             None => Ok(json!({"copied": false, "text": format!("{} is only on the router. Copying it here needs RouterOS 7.13 or newer", m.file)})),
@@ -1372,6 +1391,15 @@ impl App {
             "notes": result.as_ref().map(|v| json!([v["text"]])).unwrap_or_default(),
             "result": match &result { Ok(_) => json!("ok"), Err((_, e)) => e["error"].clone() }}));
         result
+    }
+
+    /// One file of an automatic backup: copied here, and deleted on the router. The timer writes the log.
+    pub(crate) fn back_up_for_timer(&self, d: &Device, c: &Client, kind: Kind, timer: &str) -> Res<()> {
+        let made = backup::make(c, kind, &self.limits, false)?;
+        let Some(data) = made.data else {
+            return fail(400, "unsupported", "This router cannot hand over the file. Automatic backups need RouterOS 7.13 or newer");
+        };
+        self.shelf.keep(d, &self.client_name(&d.client), kind, &made.file, &data, Some(timer)).map(|_| ())
     }
 
     /// The passphrase is asked for only when its window opens, and never logged.

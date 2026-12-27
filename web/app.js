@@ -526,7 +526,7 @@ function tableView(t, results) {
     const live = t.live && liveCells(device, row.name);
     const tr = h('tr', { class: row.disabled === 'true' ? 'off' : row.connected === 'true' ? 'connected' : '' },
       t.left && state.full && h('td', { class: 'tools left' }, tools(t, device, row, rows)),
-      merged && [h('td', { class: 'muted' }, owner(device)), h('td', { class: 'muted' }, place(device)), h('td', { class: 'tight' }, badge(deviceName(device), 'accent'))],
+      merged && [h('td', { class: 'muted' }, place(device)), h('td', { class: 'tight' }, badge(deviceName(device), 'accent'))],
       t.ordered && h('td', { class: 'r num muted' }, i + 1),
       cols.map((c, n) => h('td', { class: right(c) }, cell(t, row, c),
         n === 0 && row.disabled === 'true' && [' ', badge('disabled')],
@@ -538,12 +538,17 @@ function tableView(t, results) {
   const none = h('td', { class: 'empty', colSpan: 30 });
   const noneRow = h('tr', null, none);
   const table = (rows, cols = allCols) => h('div', { class: 'card scroll' }, h('table', { class: cols.length > 10 ? 'many' : '' },
-    h('thead', null, h('tr', null, t.left && state.full && h('th', { 'aria-label': 'Buttons' }), merged && [h('th', null, 'Client'), h('th', null, 'Location'), h('th', null, 'Device')], t.ordered && h('th', { class: 'r' }, '#'),
+    h('thead', null, h('tr', null, t.left && state.full && h('th', { 'aria-label': 'Buttons' }), merged && [h('th', null, 'Location'), h('th', null, 'Device')], t.ordered && h('th', { class: 'r' }, '#'),
       cols.map((c) => h('th', { class: NUMERIC.has(c) ? 'r' : '' }, label(t, c))),
       t.live && [h('th', { class: 'r' }, h('span', { class: 'key rx' }), 'Receive'), h('th', { class: 'r' }, h('span', { class: 'key tx' }), 'Transmit'), h('th', null, 'Last 2 minutes')],
       !t.left && h('th', null, h('span', { class: 'muted' }, '')))),
     h('tbody', null, rows)));
-  // Every client has a table of its own, with its own head. A search hides the tables without a match.
+  // The tables of all clients stand on the same columns, so that everything is exactly below each other.
+  // Text columns share the free room; numbers of rules, live values and buttons take only what they need.
+  const tracks = [t.left && state.full && 'max-content', merged && 'auto auto', t.ordered && 'max-content', ...allCols.map(() => 'auto'), t.live && 'minmax(84px, max-content) minmax(84px, max-content) max-content', !t.left && 'max-content'];
+  const aligned = h('div', { class: 'aligned' });
+  aligned.style.gridTemplateColumns = tracks.filter(Boolean).join(' ');
+  // Every client has a table of its own with its name above it. A search hides the tables without a match.
   const ofDevice = ({ device }) => {
     const own = lines.filter((l) => l.device === device);
     const rows = own.length ? own.map((l) => l.tr) : h('tr', null, h('td', { class: 'empty', colSpan: 30 }, t.none));
@@ -551,7 +556,9 @@ function tableView(t, results) {
   };
   // The routers of one location are next to each other, with a thin line before the next location.
   const byPlace = (own) => (t.places ? perClient(own, (l) => place(l.device)).flat() : own);
-  const tables = t.each ? good.map(ofDevice) : perClient(lines, (l) => l.client).map(byPlace).map((own) => ({ own, el: table(own.map((l) => l.tr)) }));
+  const tables = t.each ? good.map(ofDevice) : perClient(lines, (l) => l.client).map(byPlace).map((own) => ({ own,
+    el: h('section', { class: 'client-table' }, several && h('h2', null, owner(own[0].device), ' ', badge(own.length)), table(own.map((l) => l.tr))) }));
+  if (!t.each) aligned.append(...tables.map((x) => x.el));
   const empty = table(noneRow);
   const apply = () => {
     let left = 0;
@@ -578,7 +585,7 @@ function tableView(t, results) {
   return [
     h('div', { class: 'bar' }, search, h('span', { class: 'muted' }, `${all.length} ${all.length === 1 ? 'entry' : 'entries'}${t.columns.includes('connected') ? `, ${all.filter((x) => x.row.connected === 'true').length} connected` : ''}`), h('div', { class: 'grow' }), add),
     t.note && banner('note', t.note),
-    ...tables.map((x) => x.el), empty,
+    ...(t.each ? tables.map((x) => x.el) : tables.length ? [aligned] : []), empty,
   ];
 }
 
@@ -1410,10 +1417,10 @@ async function updatesView(view, mine) {
       el.replaceChildren(last ? when(last.time) : h('span', { class: 'muted' }, 'none on this server'));
     }
     files.replaceChildren(
-      h('div', { class: 'bar' }, h('h2', null, 'Saved backups'), h('span', { class: 'muted' }, `All backups use ${bytes(String(v.bytes))} on this server, in ${v.folder}. Nothing is deleted by itself.`)),
+      h('div', { class: 'bar' }, h('h2', null, 'Saved backups'), h('span', { class: 'muted' }, `All backups use ${bytes(String(v.bytes))} on this server, in ${v.folder}. Only automatic backups delete their own oldest copies.`)),
       h('div', { class: 'card scroll' }, h('table', { id: 'saved' }, h('thead', null, h('tr', null, ['Device', 'Client', 'Saved', 'Kind', 'File', 'Size', ''].map((x) => h('th', null, x)))),
         h('tbody', null, shown.length ? shown.map((f) => h('tr', null, h('td', { class: 'tight' }, badge(deviceName(f.device) === f.device ? f['device-name'] : deviceName(f.device), 'accent')), h('td', null, f['client-name']),
-          h('td', { class: 'tight' }, when(f.time)), h('td', null, f.kind === 'rsc' ? 'RSC' : 'BACKUP'), h('td', null, f.name), h('td', { class: 'num tight' }, bytes(String(f.size))),
+          h('td', { class: 'tight' }, when(f.time)), h('td', null, f.kind === 'rsc' ? 'RSC' : 'BACKUP', f.timer && [' ', badge('automatic')]), h('td', null, f.name), h('td', { class: 'num tight' }, bytes(String(f.size))),
           h('td', { class: 'tools' }, state.full && [iconButton(`Download ${f.name}`, 'get', (e) => saveBlob(`backups/${f.id}`, f.name, e.currentTarget)), iconButton(`Remove ${f.name}`, 'trash', () => removeBackup(f, loadFiles), 'del')])))
           : h('tr', null, h('td', { class: 'empty', colSpan: 7 }, 'No backups on this server yet'))))));
   };
@@ -2104,7 +2111,7 @@ const GROUPS = { full: ['Full', 'Change the routers ticked below: settings, upda
 const ADMIN_TEXT = 'Webpage settings: all routers, also new ones, and the sections of This webpage: users, certificate, export and import, OS Update and program updates';
 
 /** Ticks for routers, grouped by client and location. `chosen`: ids, or null for all. */
-function routerPicker(chosen) {
+function routerPicker(chosen, title = 'Routers this user may use ') {
   const boxes = new Map();
   const count = h('span', { class: 'muted' });
   const parts = [];
@@ -2134,7 +2141,7 @@ function routerPicker(chosen) {
           h('div', { class: 'pick-routers' }, here.map((d) => h('label', null, boxes.get(d.id), d.name))));
       }));
   });
-  const el = h('fieldset', { class: 'picker' }, h('legend', null, 'Routers this user may use ', count),
+  const el = h('fieldset', { class: 'picker' }, h('legend', null, title, count),
     state.devices.length ? clients : h('p', { class: 'muted' }, 'There are no routers yet.'));
   sync();
   return { el, read: () => [...boxes].filter(([, b]) => b.checked).map(([id]) => id) };
@@ -2498,6 +2505,196 @@ async function osView(view, mine) {
     now = await api('GET', 'os');
     show();
   });
+}
+
+// ---- automatic backups ----
+
+const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+const REPEATS = { day: ['Daily', 'day'], week: ['Weekly', 'week'], month: ['Monthly', 'month'], once: ['Only once', ''] };
+
+/** A field with a label above it, for boxes that `control` does not have. */
+const plainField = (label, input, help) => {
+  input.id ||= `f${nextId++}`;
+  return h('div', { class: 'field' }, h('label', { htmlFor: input.id }, label), input, help && h('small', null, help));
+};
+const numberBox = (value, min, max, name) => h('input', { type: 'number', value: String(value), min, max, step: 1, 'aria-label': name });
+
+/** The form for a new timer, or for the timer `t`. */
+function timerForm(t, now, done) {
+  dialog(t ? `Change ${t.name}` : 'Add automatic backup', (body, foot, close) => {
+    const name = control({ label: 'Name', required: true }, t?.name ?? '');
+    const every = h('select', { class: 'timer-every' }, Object.entries(REPEATS).map(([k, [title]]) => h('option', { value: k }, title)));
+    every.value = t?.every ?? 'day';
+    const time = h('input', { type: 'time', value: t?.time ?? '03:00', required: true });
+    const step = numberBox(t?.step ?? 1, 1, 30, 'Repeat every');
+    const unit = h('span');
+    const date = h('input', { type: 'date', value: t?.date ?? '', min: now.slice(0, 10) });
+    const monthday = numberBox(t?.monthday ?? 1, 1, 31, 'Day of the month');
+    const days = WEEKDAYS.map((d, i) => { const box = h('input', { type: 'checkbox', checked: (t?.days ?? [1]).includes(i + 1) }); return [box, h('label', { class: 'tick' }, box, d)]; });
+    const stepField = h('div', { class: 'field' }, h('span', { class: 'label' }, 'Repeat every'), h('div', { class: 'with-unit' }, step, unit));
+    const dateField = plainField('Date', date);
+    const monthField = plainField('Day of the month', monthday, 'In a shorter month: its last day');
+    const daysField = h('div', { class: 'field wide', role: 'group', 'aria-label': 'Days of the week' }, h('span', { class: 'label' }, 'Days of the week'), h('div', { class: 'ticks' }, days.map(([, el]) => el)));
+    const keep = (kind, text, first) => {
+      const n = t ? t[kind] : first;
+      const on = h('input', { type: 'checkbox', checked: n > 0 });
+      const count = numberBox(n || first, 1, 50, `Copies of .${kind} for each router`);
+      const sync = () => { count.disabled = !on.checked; };
+      on.addEventListener('change', sync);
+      sync();
+      return { el: h('div', { class: 'keep' }, h('label', { class: 'tick' }, on, h('strong', null, `.${kind}`), h('span', { class: 'muted' }, text)), h('span', { class: 'grow' }), h('span', null, 'keep the last'), count),
+        read: () => (on.checked ? Number(count.value) || -1 : 0) };
+    };
+    const rsc = keep('rsc', 'readable export of the settings', 7);
+    const backup = keep('backup', 'full copy for the same router', 7);
+    const which = h('select', null, h('option', { value: 'all' }, 'All routers, also new ones'), h('option', { value: 'some' }, 'Only the ticked routers'));
+    which.value = t?.routers ? 'some' : 'all';
+    const picker = routerPicker(t?.routers ?? [], 'Routers to back up ');
+    const problem = h('div');
+    const sync = () => {
+      const k = every.value;
+      const n = Number(step.value);
+      stepField.hidden = k === 'once';
+      unit.textContent = `${REPEATS[k][1]}${n === 1 ? '' : 's'}`;
+      step.max = k === 'day' ? 30 : 12;
+      dateField.hidden = k !== 'once';
+      monthField.hidden = k !== 'month';
+      daysField.hidden = k !== 'week';
+      picker.el.hidden = which.value === 'all';
+    };
+    for (const x of [every, step, which]) x.addEventListener('input', sync);
+    sync();
+    body.append(
+      h('div', { class: 'fields' }, name.el, plainField('Repeat', every), plainField('Time of the day', time, `Time of the server, now ${now.slice(11)}`), stepField, dateField, monthField, daysField),
+      h('div', { class: 'field' }, h('span', { class: 'label' }, 'Files and copies for each router'), rsc.el, backup.el,
+        h('small', null, 'When a new copy has arrived, older ones of this automatic backup are deleted on the server. Backups made by hand or before an update always stay.')),
+      plainField('Routers', which), picker.el, problem);
+    const go = button('Save', 'check', () => busy(go, async () => {
+      problem.replaceChildren();
+      const k = every.value;
+      const form = { name: name.read(), on: t?.on ?? true, every: k, time: time.value.slice(0, 5), rsc: rsc.read(), backup: backup.read() };
+      if (k === 'once') { form.date = date.value; form.on = true; } else form.step = Number(step.value);
+      if (k === 'week') form.days = days.flatMap(([box], i) => (box.checked ? [i + 1] : []));
+      if (k === 'month') form.monthday = Number(monthday.value);
+      if (which.value === 'some') form.routers = picker.read();
+      try {
+        const v = await api(t ? 'PUT' : 'POST', t ? `timers/${t.id}` : 'timers', form);
+        close();
+        toast('Saved');
+        done(v);
+      } catch (e) { problem.replaceChildren(errorBanner(e)); }
+    }), 'primary');
+    foot.append(button('Cancel', null, close), go);
+  });
+}
+
+async function timersView(view, mine) {
+  const head = h('div', { class: 'bar' });
+  const list = h('div', { class: 'timers' });
+  let shown = '';
+  let clock = '';
+  const load = async () => show(await api('GET', 'timers'));
+  const act = (btn, method, path, body) => busy(btn, async () => {
+    try { show(await api(method, path, body)); } catch (e) { toast(e.error); }
+  });
+  const remove = (t) => dialog(`Remove ${t.name}?`, (body, foot, close) => {
+    const problem = h('div');
+    body.append(h('p', null, 'It makes no more backups.'), banner('note', `Its ${t.copies === 1 ? 'copy stays' : `${t.copies} copies stay`} on this server and ${t.copies === 1 ? 'is' : 'are'} no longer deleted by itself. Remove what you do not need under Updates and backups.`), problem);
+    const go = button('Remove', 'trash', () => busy(go, async () => {
+      try { const v = await api('DELETE', `timers/${t.id}`); close(); show(v); } catch (e) { problem.replaceChildren(errorBanner(e)); }
+    }), 'danger');
+    foot.append(button('Cancel', null, close), go);
+  });
+  const result = (t) => {
+    const l = t.last;
+    if (!l?.time) return 'not yet';
+    const total = l.ok + l.failed.length;
+    return h('div', { class: 'stack' }, h('div', null, l.error ? badge('not finished', 'bad', 'alert') : l.failed.length ? badge(`${l.failed.length} of ${total} failed`, 'bad', 'close') : l.end ? badge(`${l.ok} saved`, 'good', 'check') : badge('running…', 'accent'),
+      ' ', h('span', { class: 'muted' }, when(l.time)), l.error && h('div', null, l.error)),
+      l.failed.length > 0 && h('ul', null, l.failed.map((f) => h('li', null, h('strong', null, fullName(deviceOf(f.device)) || f.name), `: ${f.error}`))));
+  };
+  const card = (t) => {
+    const names = t.routers?.map((id) => deviceOf(id)).filter((d) => d.id);
+    const line = (k, ...v) => [h('dt', null, k), h('dd', null, v)];
+    const copies = [['.rsc', t.rsc], ['.backup', t.backup]].filter(([, n]) => n).map(([k, n]) => `last ${n} ${k}`).join(' and ');
+    return h('section', { class: `card part timer ${t.on ? '' : 'paused'}`, 'data-id': t.id },
+      h('div', { class: 'bar' }, h('input', { type: 'checkbox', class: 'switch', checked: t.on, 'aria-label': `${t.name} is on`, title: t.on ? 'Turn off' : 'Turn on', onchange: (e) => act(e.currentTarget, 'POST', `timers/${t.id}/switch`, { on: e.currentTarget.checked }).then(() => { shown = ''; return load(); }) }),
+        h('h2', null, t.name), t.running ? badge(t.running, 'accent') : !t.on && badge('off'), h('div', { class: 'grow' }),
+        button('Run now', 'play', (e) => act(e.currentTarget, 'POST', `timers/${t.id}/run`), 'small'), iconButton(`Change ${t.name}`, 'edit', () => timerForm(t, clock, show)), iconButton(`Remove ${t.name}`, 'trash', () => remove(t), 'del')),
+      h('dl', { class: 'left' }, line('When', t.plan), line('Next', t.on && t['next-text'] ? t['next-text'] : h('span', { class: 'muted' }, 'none')),
+        line('Routers', names ? h('span', { title: names.map(fullName).join('\n') }, `${names.length}: ${names.slice(0, 4).map((d) => d.name).join(', ')}${names.length > 4 ? ', …' : ''}`) : 'all, also new ones'),
+        line('Keeps', `${copies} of each router`), line('Copies here', String(t.copies)), line('Last run', result(t))));
+  };
+  function show(v) {
+    if (mine !== visit) return;
+    const key = JSON.stringify(v.timers);
+    if (key === shown && clock === v['now-text']) return;
+    clock = v['now-text'];
+    const add = button('Add automatic backup', 'plus', () => timerForm(null, clock, show), 'primary');
+    add.disabled = v.timers.length >= v.max;
+    head.replaceChildren(h('span', { class: 'muted' }, `${v.timers.length} of ${v.max} used. Time of the server: `, h('span', { class: 'num' }, `${clock} ${v.zone}`)), h('div', { class: 'grow' }), add);
+    if (key === shown) return;
+    shown = key;
+    list.replaceChildren(...(v.timers.length ? v.timers.map(card) : [h('div', { class: 'card empty-state' }, h('h2', null, 'No automatic backups yet'),
+      h('p', { class: 'muted' }, 'Add one, and this server saves the settings of your routers by itself, for example every night.'))]));
+  }
+  await load();
+  if (mine !== visit) return;
+  view.replaceChildren(head, list,
+    h('div', { class: 'card part' }, h('ul', null,
+      ['The copies are under Updates and backups > Saved backups. The files are deleted on the router again, so its memory does not fill up.',
+        'A router that fails gets a second try after 10 minutes. A backup that this server missed while it was off is made as soon as it runs again.',
+        'Routers need RouterOS 7.13 or newer. Older ones cannot hand over larger files.',
+        'Wrong time? On the server: sudo timedatectl set-timezone Europe/Ljubljana, then sudo systemctl restart mt-web.'].map((x) => h('li', null, x)))));
+  repeat(2000, load);
+}
+
+// ---- security check ----
+
+const LEVELS = { bad: ['Danger', 'bad', 'alert'], warn: ['Weak', 'warn', 'alert'], note: ['Hint', 'accent', 'info'], good: ['Good', 'good', 'check'], skip: ['Not checked', '', null] };
+
+/** Which router was checked, and what was found. Kept only until the page is loaded again. */
+function securityView(view) {
+  const devices = byClient(state.devices);
+  if (!devices.length) return view.replaceChildren(noRouters());
+  state.security ??= new Map();
+  const parts = new Map(devices.map((d) => [d.id, { badges: h('span', { class: 'marks' }), body: h('div', { class: 'stack' }) }]));
+  const say = (level, n) => badge(`${n} ${LEVELS[level][0].toLowerCase()}${level === 'note' && n > 1 ? 's' : ''}`, LEVELS[level][1], LEVELS[level][2]);
+  const finding = (d, f) => h('div', { class: 'finding' }, badge(LEVELS[f.level][0], LEVELS[f.level][1], LEVELS[f.level][2]),
+    h('div', null, h('strong', null, f.title), h('span', { class: 'muted' }, ` · ${f.area}`), f.why && h('p', null, f.why), f.fix && h('p', { class: 'muted' }, f.fix,
+      f.go && [' ', h('a', { href: link(f.go, d.id) }, `Open ${state.sections.find((x) => x.key === f.go)?.title ?? f.go}`)])));
+  const paint = (d) => {
+    const { badges, body } = parts.get(d.id);
+    const r = state.security.get(d.id);
+    if (!r) return badges.replaceChildren(h('span', { class: 'muted' }, 'not checked yet'));
+    if (r.error) {
+      badges.replaceChildren(badge('failed', 'bad', 'close'));
+      return body.replaceChildren(errorBanner(r));
+    }
+    const of = (level) => r.findings.filter((f) => f.level === level);
+    const [good, skip] = [of('good'), of('skip')];
+    const todo = ['bad', 'warn', 'note'].flatMap(of);
+    badges.replaceChildren(...['bad', 'warn', 'note', 'good'].filter((l) => of(l).length).map((l) => say(l, of(l).length)), h('span', { class: 'muted' }, 'checked ', when(r.time)));
+    const open = body.querySelector('details')?.open;
+    body.replaceChildren(...todo.map((f) => finding(d, f)), h('details', { open: open || !todo.length }, h('summary', null, `${good.length} in order${skip.length ? `, ${skip.length} not checked` : ''}`),
+      h('div', { class: 'stack' }, [...good, ...skip].map((f) => finding(d, f)))));
+  };
+  const check = async (d, btn) => busy(btn, async () => {
+    parts.get(d.id).badges.replaceChildren(badge('checking…', 'accent'));
+    state.security.set(d.id, await api('POST', 'security', { device: d.id }).catch((e) => e));
+    paint(d);
+  });
+  const buttons = new Map(devices.map((d) => [d.id, button('Check', 'shield', () => check(d, buttons.get(d.id)), 'small')]));
+  const everything = button('Check all', 'shield', () => busy(everything, async () => {
+    const todo = [...devices];
+    await Promise.all(Array.from({ length: 6 }, async () => { for (let d = todo.shift(); d; d = todo.shift()) await check(d, buttons.get(d.id)); }));
+  }), 'primary');
+  view.replaceChildren(
+    h('div', { class: 'bar' }, h('span', { class: 'muted' }, 'Reads the settings of a router and shows what is weak. It starts only with a button, and changes nothing.'), h('div', { class: 'grow' }), everything),
+    ...perClient(devices, (d) => d.client).map((own) => h('section', { class: 'client-cards' }, h('h2', null, clientName(own[0])), own.map((d) =>
+      h('section', { class: 'card part checked', 'data-id': d.id }, h('div', { class: 'bar' }, h('h3', null, [d.name, d.location].filter(Boolean).join(' - ')), parts.get(d.id).badges, h('div', { class: 'grow' }), buttons.get(d.id)), parts.get(d.id).body)))),
+    h('p', { class: 'muted' }, 'A help, not a guarantee: conditions such as address lists and limits are not all followed, and services in containers or port forwards are not tested.'));
+  devices.forEach(paint);
 }
 
 // ---- about this program, and its updates ----
@@ -2977,6 +3174,8 @@ async function render() {
     if (sec.key === 'about') return await aboutView(view, mine);
     if (sec.key === 'export') return await exportView(view, mine);
     if (sec.key === 'os') return await osView(view, mine);
+    if (sec.key === 'timers') return await timersView(view, mine);
+    if (sec.key === 'security') return securityView(view);
     if (sec.key === 'log') return await logView(view, mine);
     const more = state.full && { files: [UPLOAD_TAB], 'router-users': [ADMIN_TAB, REPLACE_TAB] }[sec.key];
     const list = more ? [...sec.tables, ...more] : sec.tables;

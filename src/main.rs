@@ -73,7 +73,7 @@ fn run() -> Result<(), String> {
         config.newest.clear();
         // `queue.json` stays, so that a demo stopped during an update shows what a real restart would show.
         // The demo routers keep their IDs, and nothing of that queue is continued.
-        for f in ["devices.json", "auth.json", "log.jsonl", "state.json", "site.json"] {
+        for f in ["devices.json", "auth.json", "log.jsonl", "state.json", "site.json", "timers.json"] {
             let _ = std::fs::remove_file(config.data.join(f));
         }
         let _ = std::fs::remove_dir_all(config.data.join("backups"));

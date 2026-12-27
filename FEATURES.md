@@ -113,7 +113,9 @@ Every feature of mt-overseer 0.4.0, and of its finished local branches, with its
 | Thin line between the locations of a client | done (0.16.0) | On the pages about interfaces, addresses, routes, WireGuard, scripts, users and files |
 | Arnes DNS servers with one button | done (0.16.0) | **DHCP, DNS & Routes**, tab **DNS**, Edit |
 | Column Location | done (0.14.0) | All tables about several routers |
-| A table of its own for each client | done (0.14.1) | All tables about several routers. Replaces the border between clients of 0.14.0 |
+| A table of its own for each client | done (0.14.1) | All tables about several routers. The name of the client is above the table, and all tables of a page have the same columns (0.17.0) |
+| Automatic backups by day, week or month, with a number of copies for each router | done (0.17.0) | **Automatic backups**. At most 10. Only their own oldest copies are deleted |
+| Security check of a router | done (0.17.0) | **Security check**. Only with a button, changes nothing |
 | Firewall address lists | done (0.9.0) | **Firewall**, tab **Address lists** |
 | NAT rules: add, edit, move, disable, remove | done (0.11.0, only shown in 0.10.0) | **Firewall**, tab **NAT** |
 | Routes: add, edit, disable, remove | done (0.11.0, only shown in 0.10.0) | **DHCP, DNS & Routes**, tab **Routes** |

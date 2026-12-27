@@ -487,3 +487,41 @@ tbody tr.new-place td { border-top: 1px double var(--accent); }
 nav a .news { width: 9px; height: 9px; border-radius: 50%; background: var(--bad); flex: none; }
 body.folded nav a .news { position: absolute; top: 3px; right: 4px; }
 @media (max-width: 860px) { body.folded nav a .news { position: static; } }
+
+/* 0.17.0: one table for each client, with its name above it, and all of them on the same columns */
+.aligned { display: grid; overflow-x: auto; row-gap: 10px; min-width: 0; }
+.aligned[hidden], .client-table[hidden] { display: none; }
+.client-table { min-width: 0; }
+.client-table > h2 { margin: 4px 0 6px; font-size: 15px; }
+@supports (grid-template-columns: subgrid) {
+  .client-table, .client-table > .card, .client-table :is(table, thead, tbody, tr) { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; }
+  .client-table > h2 { grid-column: 1 / -1; position: sticky; left: 0; justify-self: start; }
+  /* The whole group scrolls together. "clip" cuts the corners without making a second scroll area. */
+  .client-table > .card { overflow: clip; }
+  .client-table :is(th, td) { max-width: none; width: auto; border-bottom: 0; }
+  .client-table th { align-content: end; }
+  .client-table td { align-content: center; border-top: 1px solid var(--line); }
+  .client-table tbody tr.new-place td { border-top: 1px solid var(--accent); }
+}
+
+/* Automatic backups */
+.timers { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(480px, 100%), 1fr)); gap: 12px; }
+.timers > .empty-state { grid-column: 1 / -1; }
+.timer.paused dl { opacity: .6; }
+.timer .bar { flex-wrap: nowrap; }
+.timer h2 { overflow-wrap: anywhere; }
+.with-unit { display: flex; align-items: center; gap: 8px; }
+.with-unit input, .keep input[type=number] { width: 76px; }
+.keep { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 5px 10px; border: 1px solid var(--line2); border-radius: 10px; }
+
+/* Security check */
+.checked h3 { margin: 0; font-size: 14px; }
+/* What was found, next to the name of the router */
+.checked .marks { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.checked .stack:empty { display: none; }
+.finding { display: grid; grid-template-columns: 92px minmax(0, 1fr); gap: 10px; align-items: start; padding-top: 6px; border-top: 1px solid var(--line); }
+.finding .badge { justify-self: start; }
+.finding p { overflow-wrap: anywhere; }
+.checked summary { cursor: pointer; color: var(--ink2); }
+.checked details .stack { margin-top: 6px; }
+@media (max-width: 860px) { .finding { grid-template-columns: minmax(0, 1fr); gap: 3px; } .timer .bar { flex-wrap: wrap; } }

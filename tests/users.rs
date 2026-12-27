@@ -208,7 +208,7 @@ fn the_group_read_changes_nothing() {
     for (method, path, body) in [
         ("GET", "session", Value::Null), ("GET", "info", Value::Null), ("GET", "cards", Value::Null), ("GET", "updates", Value::Null), ("GET", "backups", Value::Null),
         ("GET", "log", Value::Null), ("GET", "traffic?device=a", Value::Null), ("GET", "rows/pool?device=a", Value::Null), ("GET", "basic", Value::Null),
-        ("GET", "about", Value::Null), ("POST", "check", json!({"device": "a"})), ("POST", "updates/check", json!({"device": "a"})),
+        ("GET", "about", Value::Null), ("POST", "check", json!({"device": "a"})), ("POST", "updates/check", json!({"device": "a"})), ("POST", "security", json!({"device": "a"})),
     ] {
         let (status, v) = p.api(&bor, method, path, body);
         assert_eq!(status, 200, "{method} {path}: {v}");
@@ -425,7 +425,7 @@ fn users_see_only_their_routers() {
     assert!(ids(&info(&eva), "devices", "id").is_empty() && ids(&info(&eva), "clients", "id").is_empty(), "a new user gets no router by itself");
     assert_eq!(ids(&info(&owner), "devices", "id"), ["da", "db"]);
     let keys = ids(&info(&robert), "sections", "key");
-    assert!(info(&robert)["admin"] == false && keys.contains(&"about".to_string()) && !keys.iter().any(|k| ["site", "users", "export", "os"].contains(&k.as_str())), "{keys:?}");
+    assert!(info(&robert)["admin"] == false && keys.contains(&"about".to_string()) && !keys.iter().any(|k| ["timers", "site", "users", "export", "os"].contains(&k.as_str())), "{keys:?}");
 
     assert_eq!(ids(&p.api(&robert, "GET", "cards", Value::Null).1, "cards", "device"), ["da"]);
     assert_eq!(ids(&p.api(&robert, "GET", "rows/pool", Value::Null).1, "results", "device"), ["da"], "all = all of this user");
@@ -453,7 +453,8 @@ fn users_see_only_their_routers() {
         ("POST", "plan", json!({"devices": ["da", "db"]})), ("POST", "basic", json!({"device": "db"})), ("POST", "admin-user", json!({"device": "db", "user": "x", "password": "aB3$aaaaaaaa"})), ("POST", "replace-admin", json!({"device": "db", "user": "x", "password": "aB3$aaaaaaaa"})), ("GET", "download?device=db&id=*1", Value::Null),
         // Only with the webpage settings:
         ("GET", "users", Value::Null), ("POST", "users/add", json!({})), ("GET", "site", Value::Null), ("POST", "export", json!({})), ("POST", "import", json!({})),
-        ("GET", "os", Value::Null), ("POST", "os", json!({"command": "update"})), ("PUT", "hub", json!({"hub": "none"})), ("PUT", "settings", json!({"log_lines": 1000})),
+        ("GET", "os", Value::Null), ("POST", "os", json!({"command": "update"})), ("GET", "timers", Value::Null), ("POST", "timers", json!({"name": "x"})), ("POST", "timers/t1/run", Value::Null), ("DELETE", "timers/t1", Value::Null),
+        ("PUT", "hub", json!({"hub": "none"})), ("PUT", "settings", json!({"log_lines": 1000})),
         ("PUT", "clients/c1", json!({"name": "x"})), ("DELETE", "clients/c1", Value::Null), ("POST", "about/check", Value::Null), ("POST", "about/update", Value::Null),
     ] {
         let (status, v) = p.api(&robert, method, path, body);

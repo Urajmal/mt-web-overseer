@@ -318,20 +318,20 @@ await click('Large');
 //# 02-interfaces
 await go('#/interfaces', 'vlan30');
 await until('rates', () => /bps/.test(document.querySelector('tbody').textContent));
-check(all('thead th').slice(0, 3).map((x) => x.textContent).join() === 'Client,Location,Device', 'client, location and device');
+check(all('thead th').slice(0, 3).map((x) => x.textContent).join() === 'Location,Device,Name', 'location and device, without the client');
 // Every client has a table of its own with the whole head, also while a search hides lines.
 const shown = () => all('#view table').filter((x) => x.checkVisibility());
-const owners = () => shown().map((x) => [...new Set([...x.tBodies[0].rows].filter((r) => !r.hidden).map((r) => r.cells[0].textContent))].join('+'));
+const owners = () => all('.client-table').filter((x) => x.checkVisibility()).map((x) => x.querySelector('h2').firstChild.textContent);
 const heads = () => new Set(shown().map((x) => [...x.tHead.rows[0].cells].map((c) => c.textContent).join())).size;
 check(owners().join() === [...new Set(owners())].join() && owners().length === 3 && !owners().some((x) => x.includes('+')) && heads() === 1, 'a table for each client: ' + owners());
 check(shown()[0].tHead.textContent.includes('Last 2 minutes') && !all('.client-start').length, 'with the whole head, and no border line');
 const look = document.querySelector('#view input[type=search]');
 look.value = 'ether2'; look.dispatchEvent(new Event('input'));
-check(owners().length > 0 && owners().every((x) => x && !x.includes('+')), 'also in a search');
+check(owners().length > 0 && owners().length === shown().length, 'also in a search');
 look.value = 'no such text'; look.dispatchEvent(new Event('input'));
 check(shown().length === 1 && shown()[0].textContent.includes('Nothing matches the search'), 'one empty table when nothing matches');
 look.value = 'town'; look.dispatchEvent(new Event('input'));
-check(all('tbody tr:not([hidden])').every((r) => r.cells[1].textContent === 'Town'), 'the search finds a location');
+check(all('tbody tr:not([hidden])').every((r) => r.cells[0].textContent === 'Town'), 'the search finds a location');
 look.value = ''; look.dispatchEvent(new Event('input'));
 const before = document.querySelector('polyline.rx').getAttribute('points');
 await sleep(9000);
@@ -455,7 +455,7 @@ all('dialog').forEach((d) => d.close());
 const placeLines = () => all('tbody tr.new-place').filter((r) => !r.hidden);
 location.hash = '#/interfaces';
 await until('a line', () => placeLines().length);
-check(placeLines().length === 1 && getComputedStyle(placeLines()[0].cells[0]).borderTopStyle === 'double', 'one line, between Town and Harbour of the same client: ' + placeLines().length);
+check(placeLines().length === 1 && getComputedStyle(placeLines()[0].cells[0]).borderTopColor !== getComputedStyle(placeLines()[0].nextElementSibling.cells[0]).borderTopColor, 'one line, between Town and Harbour of the same client: ' + placeLines().length);
 const search = document.querySelector('input[type=search]');
 search.value = 'branch'; search.dispatchEvent(new Event('input'));
 check(!placeLines().length, 'no line above the only location');
@@ -792,7 +792,7 @@ check(all('#admin-results .push').length === 2 && all('#admin-results td.mono').
 all('#admin-to input:checked').forEach((x) => x.click());
 await click('Create & Edit Users');
 await until('there', () => all('tbody tr').filter((r) => r.textContent.includes('chief') && r.textContent.includes('full')).length === 3);
-check(all('thead th').map((x) => x.textContent).slice(1, 4).join() === 'Client,Location,Device', 'columns after the buttons');
+check(all('thead th').map((x) => x.textContent).slice(1, 4).join() === 'Location,Device,Name', 'columns after the buttons');
 
 //# 21n-replace-admin
 await click('Replace admin user');
@@ -1124,7 +1124,7 @@ check(document.querySelector('#view input[type=password]'), 'the token is hidden
 //# 26c-page-group
 const groupBox = document.querySelector('.page-group');
 check(groupBox === document.getElementById('nav').lastElementChild && getComputedStyle(groupBox).borderTopWidth === '2px', 'last block, with a line above');
-check(all('a', groupBox).map((a) => a.textContent.trim()).join() === 'Webpage certificate,Webpage users,Export and import,OS Update,About and updates', groupBox.textContent);
+check(all('a', groupBox).map((a) => a.textContent.trim()).join() === 'Automatic backups,Security check,Webpage certificate,Webpage users,Export and import,OS Update,About and updates', groupBox.textContent);
 check(document.getElementById('who').textContent === 'demo', 'the user is shown');
 
 //# 26d-users
@@ -1179,7 +1179,7 @@ check(document.getElementById('user-log-who').value === 'viewer', 'the user is c
 await go('#/about', 'What is new');
 const aboutText = document.getElementById('view').textContent;
 check(document.querySelector('#nav a[aria-current]').getBoundingClientRect().bottom <= innerHeight, 'the open entry is in view');
-for (const x of ['MikroTik Web Overseer', '0.16.0', 'Version 0.9.1', 'Log of the users', 'Urajmal', 'The demo cannot be updated', 'New section Users', 'MIT License', 'github.com/Urajmal/mt-web-overseer', '/usr/share/doc/mt-web/copyright']) check(aboutText.includes(x), x);
+for (const x of ['MikroTik Web Overseer', '0.17.0', 'Version 0.9.1', 'Log of the users', 'Urajmal', 'The demo cannot be updated', 'New section Users', 'MIT License', 'github.com/Urajmal/mt-web-overseer', '/usr/share/doc/mt-web/copyright']) check(aboutText.includes(x), x);
 
 //# 26f2-red-dot
 const dot = () => document.querySelector('#nav a[data-key=about] .news');
@@ -1198,7 +1198,7 @@ document.getElementById('login-user').value = 'viewer'; document.getElementById(
 await click('Log in');
 await until('about again', () => document.getElementById('who').textContent === 'viewer, read only' && document.getElementById('view').textContent.includes('What is new'));
 check(!document.getElementById('update-state'), 'no updates for read');
-check(all('.page-group a').map((a) => a.textContent.trim()).join() === 'About and updates', 'no users and certificate');
+check(all('.page-group a').map((a) => a.textContent.trim()).join() === 'Security check,About and updates', 'no users and certificate, no automatic backups');
 
 //# 26h-read-overview
 await go('#/overview', 'Branch');

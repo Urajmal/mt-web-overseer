@@ -1177,6 +1177,16 @@ fn seed(branch: bool) -> (HashMap<String, Value>, HashMap<String, Vec<u8>>) {
         ("system/package/update", json!({"channel": "stable", "status": ""})),
         ("tool/romon", json!({"enabled": "false"})),
         ("system/leds/settings", json!({"all-leds-off": "never"})),
+        // Security check: the second kind of router has more weak points.
+        ("tool/bandwidth-server", json!({"enabled": if branch {"true"} else {"false"}, "authenticate": "true"})),
+        ("tool/mac-server", json!({"allowed-interface-list": if branch {"all"} else {"LAN"}})),
+        ("tool/mac-server/mac-winbox", json!({"allowed-interface-list": if branch {"all"} else {"LAN"}})),
+        ("ip/neighbor/discovery-settings", json!({"discover-interface-list": if branch {"!dynamic"} else {"LAN"}})),
+        ("ip/socks", json!({"enabled": "false", "port": "1080"})),
+        ("ip/proxy", json!({"enabled": "false", "port": "8080"})),
+        ("ip/upnp", json!({"enabled": if branch {"true"} else {"false"}})),
+        ("snmp", json!({"enabled": "false"})),
+        ("snmp/community", json!([{".id": "*F2", "name": "public", "disabled": "false"}])),
         ("ip/settings", json!({"ip-forward": "true", "tcp-syncookies": "false"})),
         ("ip/dns", json!({"servers": if branch {"9.9.9.9"} else {"1.1.1.1,9.9.9.9"}, "dynamic-servers": format!("100.64.{n}.1"), "allow-remote-requests": "true", "cache-size": "2048", "cache-used": "131"})),
     ];

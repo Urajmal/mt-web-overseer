@@ -2927,3 +2927,216 @@ fn router_users_groups_and_logins() {
         assert_eq!(web.rows("router-active", "a").len(), 1);
     }
 }
+
+// ---- automatic backups ----
+
+fn timer(more: Value) -> Value {
+    let mut t = json!({"name": "Nightly", "every": "day", "step": 1, "time": "03:00", "rsc": 2, "backup": 1});
+    t.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+    t
+}
+
+fn timers(web: &Web) -> Vec<Value> {
+    let (status, v) = web.api("GET", "timers", Value::Null);
+    assert_eq!((status, &v["max"]), (200, &json!(10)), "{v}");
+    v["timers"].as_array().unwrap().clone()
+}
+
+/// Waits until the timer has finished, and returns it.
+fn timer_done(web: &Web, id: &str) -> Value {
+    let find = || timers(web).into_iter().find(|t| t["id"] == id).unwrap();
+    wait_for("the automatic backup", || find()["running"].is_null() && find()["last"]["end"].is_u64());
+    find()
+}
+
+fn run_timer(web: &Web, id: &str) -> Value {
+    let (status, v) = web.api("POST", &format!("timers/{id}/run"), Value::Null);
+    assert_eq!(status, 200, "{v}");
+    timer_done(web, id)
+}
+
+fn timer_web(name: &str, devices: &[(&str, &Sim)]) -> Web {
+    let limits = Limits { timer_retry: Duration::from_millis(50), ..quick() };
+    let web = Web::with(name, devices, limits);
+    web.log_in();
+    web
+}
+
+#[test]
+fn automatic_backups_keep_only_their_own_newest_copies() {
+    for (name, s) in every_kind().into_iter().filter(|(_, s)| !s.v6) {
+        let web = timer_web(&format!("timer-{name}"), &[("a", &s)]);
+        assert_eq!(back_up(&web, "rsc").0, 200, "one made by hand");
+        let by_hand = saved(&web)[0]["id"].clone();
+        let files = || s.files.lock().unwrap().len();
+        let on_router = files();
+        let (status, v) = web.api("POST", "timers", timer(json!({})));
+        assert_eq!(status, 200, "{v}");
+        let id = v["timers"][0]["id"].as_str().unwrap().to_string();
+        let mut seen = Vec::new();
+        for _ in 0..4 {
+            let t = run_timer(&web, &id);
+            assert_eq!((&t["last"]["ok"], &t["last"]["failed"], &t["last"]["error"]), (&json!(1), &json!([]), &Value::Null), "{name}: {t}");
+            seen.push(saved(&web).iter().filter(|e| e["kind"] == "rsc" && e["timer"] == id.as_str()).map(|e| e["id"].clone()).next().unwrap());
+        }
+        let mine = |kind: &str| saved(&web).iter().filter(|e| e["kind"] == kind && e["timer"] == id.as_str()).map(|e| e["id"].clone()).collect::<Vec<_>>();
+        assert_eq!(mine("rsc"), [seen[3].clone(), seen[2].clone()], "{name}: the newest two");
+        assert_eq!((mine("backup").len(), &timers(&web)[0]["copies"]), (1, &json!(3)), "{name}");
+        assert!(saved(&web).iter().any(|e| e["id"] == by_hand), "{name}: a copy made by hand is never deleted");
+        assert_eq!(files(), on_router, "{name}: nothing is left on the router");
+        // Every remaining copy can still be read whole.
+        for e in saved(&web) {
+            assert_eq!(web.send("GET", &format!("/api/backups/{}", e["id"].as_str().unwrap()), &web.own(), "").0, 200);
+        }
+        // Without the timer, its copies stay.
+        assert_eq!(web.api("DELETE", &format!("timers/{id}"), Value::Null).0, 200);
+        assert_eq!((timers(&web).len(), saved(&web).len()), (0, 4));
+    }
+}
+
+#[test]
+fn a_failed_automatic_backup_deletes_nothing_and_is_tried_twice() {
+    let (a, b) = (Sim::open(false, false, Proto::Https), Sim::open(true, false, Proto::Http));
+    let web = timer_web("timer-fail", &[("a", &a), ("b", &b)]);
+    let v = web.api("POST", "timers", timer(json!({"rsc": 1, "backup": 0}))).1;
+    let id = v["timers"][0]["id"].as_str().unwrap().to_string();
+    assert_eq!(run_timer(&web, &id)["last"]["ok"], 2);
+    let old: Vec<Value> = saved(&web);
+    a.commands.lock().unwrap().clear();
+    a.faults.lock().unwrap().push("short-read");
+    let t = run_timer(&web, &id);
+    assert_eq!((&t["last"]["ok"], t["last"]["failed"].as_array().unwrap().len()), (&json!(1), 1), "{t}");
+    assert!(t["last"]["failed"][0]["error"].as_str().unwrap().starts_with("RSC: "), "{t}");
+    assert_eq!(a.commands.lock().unwrap().iter().filter(|c| *c == "export").count(), 2, "a second try");
+    assert!(old.iter().filter(|e| e["device"] == "a").all(|e| saved(&web).contains(e)), "the good old copy stays");
+    assert!(!a.files.lock().unwrap().keys().any(|k| k.ends_with(".rsc")), "a broken file does not stay on the router");
+    let log = web.api("GET", "log?problems=1", Value::Null).1.to_string();
+    assert!(log.contains("automatic backup failed") && log.contains("1 of 2 routers failed"), "{log}");
+    // Only the chosen routers, and a router that is gone is no error of the others.
+    a.faults.lock().unwrap().clear();
+    let form = timer(json!({"rsc": 1, "backup": 0, "routers": ["b"]}));
+    let (status, v) = web.api("PUT", &format!("timers/{id}"), form);
+    assert_eq!((status, v["timers"].as_array().unwrap().len()), (200, 1), "{v}");
+    let before = a.commands.lock().unwrap().len();
+    assert_eq!(run_timer(&web, &id)["last"]["ok"], 1);
+    assert_eq!(a.commands.lock().unwrap().len(), before);
+    assert_eq!(web.api("DELETE", "devices/b", Value::Null).0, 200);
+    assert_eq!(run_timer(&web, &id)["last"]["error"], "There is no router to back up");
+}
+
+#[test]
+fn routers_that_cannot_hand_over_files_are_reported_and_not_filled() {
+    let s = Sim::open(false, true, Proto::Api);
+    let web = timer_web("timer-old", &[("a", &s)]);
+    let id = web.api("POST", "timers", timer(json!({"rsc": 0}))).1["timers"][0]["id"].as_str().unwrap().to_string();
+    let files = s.files.lock().unwrap().len();
+    let t = run_timer(&web, &id);
+    assert!(t["last"]["failed"][0]["error"].as_str().unwrap().contains("need RouterOS 7.13 or newer"), "{t}");
+    assert_eq!((s.files.lock().unwrap().len(), saved(&web).len()), (files, 0));
+}
+
+#[test]
+fn automatic_backups_are_checked_and_limited_to_ten() {
+    let s = Sim::open(false, false, Proto::Http);
+    let web = timer_web("timer-form", &[("a", &s)]);
+    for wrong in [json!({"name": " "}), json!({"every": "hour"}), json!({"time": "25:00"}), json!({"time": ""}), json!({"step": 0}), json!({"step": 31}), json!({"every": "week"}),
+        json!({"every": "week", "days": [9]}), json!({"every": "week", "days": [1], "step": 13}), json!({"every": "month", "monthday": 32}), json!({"every": "once"}),
+        json!({"every": "once", "date": "2020-01-01"}), json!({"every": "once", "date": "2030-02-30"}), json!({"rsc": 0, "backup": 0}), json!({"rsc": 51}), json!({"rsc": -1}),
+        json!({"routers": []}), json!({"routers": ["nobody"]})] {
+        assert_eq!(web.api("POST", "timers", timer(wrong.clone())).0, 400, "{wrong}");
+    }
+    assert!(timers(&web).is_empty());
+    let kinds = [json!({"every": "week", "days": [5, 1, 1], "step": 2}), json!({"every": "month", "monthday": 31}), json!({"every": "once", "date": "2100-01-31"})];
+    let plans = ["Every 2 weeks on Monday, Friday at 03:00", "Every month on day 31 at 03:00", "Once, on 2100-01-31 at 03:00"];
+    for n in 0..10 {
+        let mut t = timer(kinds.get(n).cloned().unwrap_or(json!({})));
+        t["name"] = format!("Timer {n}").into();
+        assert_eq!(web.api("POST", "timers", t).0, 200);
+    }
+    let all = timers(&web);
+    assert_eq!(all.iter().take(3).map(|t| t["plan"].as_str().unwrap()).collect::<Vec<_>>(), plans);
+    let now = mt_web::log::unix_now();
+    assert!(all.iter().all(|t| t["on"] == true && t["next"].as_u64().unwrap() > now));
+    let (status, v) = web.api("POST", "timers", timer(json!({"name": "Eleven"})));
+    assert!(status == 400 && v["error"].as_str().unwrap().contains("already 10"), "{v}");
+    let id = all[4]["id"].as_str().unwrap();
+    assert_eq!(web.api("PUT", &format!("timers/{id}"), timer(json!({"name": "TIMER 5"}))).0, 400, "a name only once");
+    assert_eq!(web.api("PUT", "timers/none", timer(json!({}))).0, 404);
+    // Off and on again. The list survives a restart.
+    assert_eq!(web.api("POST", &format!("timers/{id}/switch"), json!({"on": false})).1["timers"][4]["on"], false);
+    let again = web.restarted(quick());
+    again.log_in();
+    assert_eq!((timers(&again).len(), &timers(&again)[4]["on"]), (10, &json!(false)));
+}
+
+#[test]
+fn a_timer_runs_when_its_time_comes_and_catches_up_after_a_stop() {
+    let s = Sim::open(false, false, Proto::Http);
+    let web = timer_web("timer-due", &[("a", &s)]);
+    for (name, rest) in [("Daily", json!({})), ("One day", json!({"every": "once", "date": "2100-01-31"})), ("Paused", json!({}))] {
+        let mut t = timer(rest);
+        t["name"] = name.into();
+        assert_eq!(web.api("POST", "timers", t).0, 200);
+    }
+    // As if the server had been off at the time of all three. The third one is turned off, and the first one was cut off.
+    let file = web.dir.join("timers.json");
+    let mut all: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    for t in all.as_array_mut().unwrap() {
+        t["next"] = 1000.into();
+    }
+    all[0]["running"] = "Office (1 of 1)".into();
+    all[2]["on"] = false.into();
+    std::fs::write(&file, all.to_string()).unwrap();
+    let web = web.restarted(Limits { timer_retry: Duration::from_millis(50), ..quick() });
+    web.log_in();
+    assert_eq!(timers(&web)[0]["last"]["error"], "Interrupted, because this program stopped");
+    App::watch(&web.app);
+    wait_for("both timers", || timers(&web).iter().take(2).all(|t| t["last"]["ok"] == 1 && t["last"]["end"].is_u64()));
+    let all = timers(&web);
+    let now = mt_web::log::unix_now();
+    assert!(all[0]["on"] == true && all[0]["next"].as_u64().unwrap() > now, "{}", all[0]);
+    assert!(all[1]["on"] == false && all[1]["next"].is_null(), "once is once: {}", all[1]);
+    assert!(all[2]["last"].is_null(), "{}", all[2]);
+    assert_eq!(saved(&web).len(), 4, "each ran only once");
+}
+
+// ---- security check ----
+
+#[test]
+fn the_security_check_reads_every_kind_of_router_and_changes_nothing() {
+    for (name, s) in every_kind() {
+        let web = Web::start(&format!("security-{name}"), &[("a", &s)]);
+        let look = || {
+            let (status, v) = web.api("POST", "security", json!({"device": "a"}));
+            assert_eq!(status, 200, "{name}: {v}");
+            v["findings"].as_array().unwrap().clone()
+        };
+        let has = |all: &[Value], level: &str, words: &str| all.iter().any(|f| f["level"] == level && f["title"].as_str().unwrap().contains(words));
+        s.commands.lock().unwrap().clear();
+        let all = look();
+        assert!(has(&all, "good", "The user admin is disabled") && has(&all, "warn", "TCP SynCookies are off") && has(&all, "good", "DNS from the internet (UDP and TCP) is blocked"), "{name}: {all:#?}");
+        assert!(has(&all, "good", "Unknown connections from the internet to the router are dropped"), "{name}: {all:#?}");
+        assert!(s.commands.lock().unwrap().is_empty(), "{name}: only reading");
+        {
+            let mut menus = s.menus.lock().unwrap();
+            let rows = |m: &mut std::collections::HashMap<String, Value>, k: &str| m.get_mut(k).unwrap().as_array_mut().unwrap().clone();
+            let mut users = rows(&mut menus, "user");
+            users.iter_mut().filter(|u| u["name"] == "admin").for_each(|u| u["disabled"] = "false".into());
+            menus.insert("user".into(), users.into());
+            let mut services = rows(&mut menus, "ip/service");
+            services.iter_mut().filter(|x| ["telnet", "ftp"].contains(&x["name"].as_str().unwrap())).for_each(|x| x["disabled"] = "false".into());
+            menus.insert("ip/service".into(), services.into());
+            // An accept rule for everything at the top of the chain input.
+            let mut rules = rows(&mut menus, "ip/firewall/filter");
+            rules.insert(0, json!({".id": "*FFF", "chain": "input", "action": "accept", "disabled": "false", "dynamic": "false"}));
+            menus.insert("ip/firewall/filter".into(), rules.into());
+            menus.insert("ip/settings".into(), json!({"tcp-syncookies": "true"}));
+        }
+        let all = look();
+        for words in ["The user admin is active", "telnet is on, on its default port 23", "ftp is on, on its default port 21", "DNS over UDP and TCP is open to the internet", "Input rule 1 accepts everything"] {
+            assert!(has(&all, "bad", words), "{name}: {words}: {all:#?}");
+        }
+        assert!(has(&all, "warn", "Rules in the wrong order: 2 (hidden behind 1)") && has(&all, "good", "TCP SynCookies are on"), "{name}: {all:#?}");
+        assert!(!serde_json::to_string(&all).unwrap().contains(sim::PASSWORD));
+    }
+}

@@ -1,6 +1,6 @@
-# Webpage users, export and import, OS Update, and updates from the page
+# Webpage users, automatic backups, security check, export and import, OS Update, and updates from the page
 
-All of this is in the menu under **This webpage**, below everything about routers. Only the main login and users with the switch **Webpage settings** see it (About and updates: everybody, but only they can install updates).
+All of this is in the menu under **This webpage**, below everything about routers. Only the main login and users with the switch **Webpage settings** see it (Security check: everybody, for their own routers. About and updates: everybody, but only they can install updates).
 
 ## Webpage users
 
@@ -45,6 +45,47 @@ Below the list of users, **Log of the users** shows what every user of this webp
 - Only changes and logins are recorded, not which pages a user looks at. The exception is a WiFi passphrase that was shown.
 - When a browser is closed without **Log out**, the logout is written when the login runs out (30 minutes without use, if you did not change it). A restart of the program logs everybody out and writes no line for it.
 - The lines are part of the **Log** of this webpage, which keeps the newest 1000 lines. When you have several users, choose more there (up to 10000): **Log**, **Lines kept in this page's log**. Entries from before version 0.13.0 are shown too, with the details they had then.
+
+## Automatic backups
+
+The server saves the settings of your routers by itself. There can be 10 automatic backups.
+
+1. Click **Add automatic backup** and give it a **Name**.
+2. **Repeat:** daily, weekly, monthly or only once. **Repeat every** 2 weeks means every second week. For weekly tick the days, for monthly type the day of the month (31 means the last day in shorter months).
+3. **Time of the day:** the time of the server. The page shows what time it is there.
+4. **Files and copies for each router:** tick **.rsc** (readable export), **.backup** (full copy for the same router) or both, and type how many of each the server keeps for each router.
+5. **Routers:** all, also new ones, or only the ticked ones. Then **Save**.
+
+**You should see** a card with the plan in words, the next time, and later the result of the last run. Click **Run now** once to test it.
+
+- When a new copy is safely here, the oldest one of the same automatic backup is deleted. If a backup fails, nothing is deleted.
+- Backups made by hand or before an update are never deleted by itself. Neither are the copies of an automatic backup that you removed.
+- A router that fails gets a second try after 10 minutes. The reason is on the card and in the **Log**.
+- If the server was off at that time, the backup is made once as soon as it runs again.
+- The files are deleted on the router after copying. RouterOS 7.13 or newer is needed for that; older versions can only hand over a small .rsc.
+- The copies are under **Updates and backups**, **Saved backups**, with the mark **automatic**. They are on this server only: copy the server's data to another place too (UPDATE-BACKUP-REMOVE.md, Backup).
+
+If the time of the server is wrong, set its time zone, for example:
+
+```
+sudo timedatectl set-timezone Europe/Ljubljana
+sudo systemctl restart mt-web
+```
+
+## Security check
+
+Click **Check** at a router, or **Check all**. The page reads the settings and shows what is weak. It never runs by itself, changes nothing and saves no result.
+
+| Mark | Meaning |
+|---|---|
+| **Danger** | Open to attacks from the internet, or close to it. Fix it first |
+| **Weak** | Makes an attack easier |
+| **Hint** | Worth a look; it can be right in your network |
+| **Good**, **Not checked** | Folded at the end. Not checked: the router does not have this setting, or the user of this page may not read it |
+
+Every entry says why it matters and what to do, often with a link to the right section. Checked are the user admin, IP services and their default ports, what the firewall lets in from the internet, DNS over UDP and TCP from there, firewall rules in the wrong order, IPv6, TCP SynCookies, the RouterOS version, neighbor discovery, MAC access, UPnP, proxies, RoMON and SNMP.
+
+It is a help and not a guarantee: conditions such as address lists and limits are not all followed. Before you change firewall rules, have a second way into the router, such as WinBox in Safe Mode.
 
 ## Export and import
 
@@ -126,4 +167,4 @@ From 0.5.1 on, the page asks `Urajmal/mt-web-overseer`. Version 0.5.0 asked `Ura
 
 - If `Urajmal/mt-web` exists: rename it with `gh repo rename mt-web-overseer -R Urajmal/mt-web`. GitHub then sends git and web visitors of the old name on to the new one. Never create a new repository called `mt-web` afterwards, or that stops.
 - If it does not exist: create `Urajmal/mt-web-overseer`, push the source, then publish with `bash packaging/release.sh --publish`.
-- A server that still runs 0.5.0 may not find the new name by itself. Install the current version by hand once, for example `sudo apt install ./mt-web_0.16.0-1_amd64.deb`. After that, **Check for updates** works.
+- A server that still runs 0.5.0 may not find the new name by itself. Install the current version by hand once, for example `sudo apt install ./mt-web_0.17.0-1_amd64.deb`. After that, **Check for updates** works.

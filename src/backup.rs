@@ -1,5 +1,5 @@
 //! RSC and BACKUP files: made on the router, waited for, and copied to this server where the version allows it.
-//! Nothing here deletes a backup by itself. Only the bin on the page does, for one copy on this server at a time.
+//! The bin on the page deletes one copy on this server at a time. Automatic backups delete only their own oldest copies.
 use crate::api::{describe, download_named, fail, list, router, text, written, Res};
 use crate::client::{Client, Error};
 use crate::config::Limits;
@@ -38,7 +38,7 @@ impl Kind {
         }
     }
 
-    fn ending(self) -> &'static str {
+    pub fn ending(self) -> &'static str {
         match self {
             Kind::Backup => "backup",
             Kind::Rsc => "rsc",
@@ -54,7 +54,8 @@ pub struct Made {
 
 /// Saves one file on the router and reads it back. From RouterOS 7.13 on, a file that does not arrive whole is an error.
 /// Older versions cannot hand over larger files, so there the file may stay on the router.
-pub fn make(c: &Client, kind: Kind, limits: &Limits) -> Res<Made> {
+/// With `leave` false, the file is deleted on the router in every case. Otherwise automatic backups would fill its memory.
+pub fn make(c: &Client, kind: Kind, limits: &Limits, leave: bool) -> Res<Made> {
     let version = router(c.get("system/resource"))?;
     let reads_files = hands_over_files(text(&version, "version"));
     let identity = router(c.get("system/identity"))?;
@@ -72,8 +73,11 @@ pub fn make(c: &Client, kind: Kind, limits: &Limits) -> Res<Made> {
     };
     written(c.call_wait("POST", path, Some(&json!({key: base})), false, SLOW.max(limits.answer)))?;
     let file = format!("{base}.{}", kind.ending());
-    wait_for(c, &file, limits)?;
-    match download_named(c, &file) {
+    let got = wait_for(c, &file, limits).map(|_| download_named(c, &file));
+    if !leave {
+        remove_named(c, &file);
+    }
+    match got? {
         Ok(data) if data.is_empty() => fail(502, "router", format!("{file} arrived empty")),
         Ok(data) => Ok(Made { file, data: Some(data) }),
         Err(_) if !reads_files => Ok(Made { file, data: None }),
@@ -81,6 +85,17 @@ pub fn make(c: &Client, kind: Kind, limits: &Limits) -> Res<Made> {
             e["error"] = format!("{file} was saved on the router, but could not be copied here: {}", text(&e, "error")).into();
             Err((status, e))
         }
+    }
+}
+
+/// Deletes a file that this program just made. A failure is left alone: the backup itself is what counts.
+fn remove_named(c: &Client, name: &str) {
+    let gone = |body: Value| c.call("POST", "file/remove", Some(&body), false).is_ok();
+    let Ok(files) = c.get("file?.proplist=.id,name") else { return };
+    let Some(f) = list(&files).find(|f| f["name"] == name) else { return };
+    // Where the id is not accepted, the full name is.
+    if !gone(json!({".id": f[".id"]})) && !gone(json!({"numbers": name})) {
+        eprintln!("{name} could not be deleted on the router after its backup");
     }
 }
 
@@ -141,14 +156,15 @@ impl Shelf {
         Ok(Shelf { dir, index: Mutex::new(index) })
     }
 
-    /// Writes a new file, never over an old one.
-    pub fn keep(&self, d: &Device, client_name: &str, kind: Kind, file: &str, data: &[u8]) -> Res<Value> {
+    /// Writes a new file, never over an old one. `timer`: the automatic backup that made it, which may later delete it.
+    pub fn keep(&self, d: &Device, client_name: &str, kind: Kind, file: &str, data: &[u8], timer: Option<&str>) -> Res<Value> {
         let mut index = self.index.lock().unwrap();
-        self.write(&mut index, d, client_name, kind, file, data)
-            .or_else(|e| fail(500, "local", format!("{file} was saved on the router, but not on this server: {e}")))
+        self.write(&mut index, d, client_name, kind, file, data, timer)
+            .or_else(|e| fail(500, "local", format!("{file} was made on the router, but not saved on this server: {e}")))
     }
 
-    fn write(&self, index: &mut Vec<Value>, d: &Device, client_name: &str, kind: Kind, file: &str, data: &[u8]) -> Result<Value, String> {
+    #[allow(clippy::too_many_arguments)]
+    fn write(&self, index: &mut Vec<Value>, d: &Device, client_name: &str, kind: Kind, file: &str, data: &[u8], timer: Option<&str>) -> Result<Value, String> {
         // The folder is found by the client's ID, so a new name does not start a second one.
         let start = format!("{}-", d.client);
         let there = std::fs::read_dir(&self.dir).map_err(|e| e.to_string())?.flatten().filter_map(|f| f.file_name().into_string().ok()).find(|n| n.starts_with(&start));
@@ -168,8 +184,11 @@ impl Shelf {
         let path = self.dir.join(&folder).join(&local);
         let done = f.write_all(data).and_then(|_| f.sync_all());
         drop(f);
-        let entry = json!({"id": random_id('b'), "time": unix_now(), "kind": kind.ending(), "name": local, "folder": folder, "size": data.len(),
+        let mut entry = json!({"id": random_id('b'), "time": unix_now(), "kind": kind.ending(), "name": local, "folder": folder, "size": data.len(),
             "client": d.client, "device": d.id, "client-name": client_name, "device-name": d.name});
+        if let Some(t) = timer {
+            entry["timer"] = t.into();
+        }
         index.push(entry.clone());
         let saved = done.map_err(|e| e.to_string())
             .and_then(|_| private_write(&self.dir.join("index.json"), serde_json::to_string_pretty(&*index).unwrap().as_bytes()));
@@ -219,6 +238,25 @@ impl Shelf {
             eprintln!("{e}");
         }
         Ok(gone)
+    }
+
+    /// How many copies of this automatic backup are here.
+    pub fn count_of(&self, timer: &str) -> usize {
+        self.index.lock().unwrap().iter().filter(|e| e["timer"] == timer && self.path(e).is_file()).count()
+    }
+
+    /// Deletes the oldest copies that this automatic backup made of one router, until `keep` of this kind are left.
+    pub fn keep_newest(&self, timer: &str, device: &str, kind: Kind, keep: usize) {
+        let own: Vec<String> = {
+            let index = self.index.lock().unwrap();
+            let mine = |e: &&Value| e["timer"] == timer && e["device"] == device && e["kind"] == kind.ending() && self.path(e).is_file();
+            index.iter().filter(mine).map(|e| text(e, "id").to_string()).collect()
+        };
+        for id in own.iter().take(own.len().saturating_sub(keep)) {
+            if let Err((_, e)) = self.remove(id) {
+                eprintln!("{}", text(&e, "error"));
+            }
+        }
     }
 
     pub fn read(&self, id: &str) -> Res<Vec<u8>> {

@@ -30,8 +30,10 @@ All pictures are from the demo, with simulated routers.
 | **Push admin user:** one new user on several routers, with its own password on each | **Interfaces:** a table for each client, with a line between its locations |
 | ![New login of this page on a router](docs/images/replace-admin.png) | |
 | **Replace admin user:** a new login on a router, tested before the page uses it | |
-| ![Devices registered over WiFi](docs/images/registered.png) | |
-| **WiFi and LTE, Registered devices:** who is connected over WiFi, a table for each router | |
+| ![Devices registered over WiFi](docs/images/registered.png) | ![Automatic backups](docs/images/automatic-backups.png) |
+| **WiFi and LTE, Registered devices:** who is connected over WiFi, a table for each router | **Automatic backups:** up to 10 timers, each with its own number of copies |
+| ![Security check](docs/images/security-check.png) | |
+| **Security check:** what is weak on a router, and what to do about it | |
 
 ## Download and manual
 
@@ -39,8 +41,8 @@ Each [release on GitHub](https://github.com/Urajmal/mt-web-overseer/releases/lat
 
 | File | What it is |
 |---|---|
-| `mt-web_0.16.0-1_amd64.deb` | The Ubuntu package (amd64) |
-| `mt-web_0.16.0-1_amd64.deb.sig` | Its signature. Updates from the page install only signed packages |
+| `mt-web_0.17.0-1_amd64.deb` | The Ubuntu package (amd64) |
+| `mt-web_0.17.0-1_amd64.deb.sig` | Its signature. Updates from the page install only signed packages |
 | `SHA256SUMS` | Checksums of all files: `sha256sum -c --ignore-missing SHA256SUMS` checks the ones you downloaded |
 | `MikroTik-Web-Overseer-Manual.pdf` | All manuals below in one PDF |
 | `MikroTik-Web-Overseer.nfo` | One page: what it does, install, first steps |
@@ -52,10 +54,10 @@ What changed in each version: [CHANGELOG.md](CHANGELOG.md).
 
 ### With the package (easiest)
 
-`dist/` holds the package `mt-web_0.16.0-1_amd64.deb` and seven manuals. Copy the package to the server and run:
+`dist/` holds the package `mt-web_0.17.0-1_amd64.deb` and seven manuals. Copy the package to the server and run:
 
 ```
-sudo apt install ./mt-web_0.16.0-1_amd64.deb
+sudo apt install ./mt-web_0.17.0-1_amd64.deb
 sudo -u mt-web mt-web set-login
 sudo systemctl restart mt-web
 ```
@@ -229,7 +231,28 @@ On the page **Updates and backups**:
 - **Stop after this router** lets the current one finish and cancels the others.
 - If the server restarts in the middle, the queue is not continued, and there is no Resume. The page shows clearly what happened: the heading counts the routers updated, failed, with unknown result and not started, and says "Stopped at TIME because this program stopped. Not continued." Failed and unknown rows show the version the router has now, from the normal background check. The Overview shows a notice until you press **Dismiss**.
 
-Backups hold passwords and keys. The program never deletes them by itself, so look at the space they use now and then. The bin next to **Download** in the list **Saved backups** removes one from this server; the copy on the router stays until you delete it under **Files**.
+Backups hold passwords and keys. Only **Automatic backups** delete their own oldest copies. All others stay until you remove them, so look at the space they use now and then. The bin next to **Download** in the list **Saved backups** removes one from this server; the copy on the router stays until you delete it under **Files**.
+
+### Automatic backups
+
+The page **Automatic backups** under **This webpage** is for users with **Webpage settings**. There can be 10 automatic backups. Each has:
+
+- **a time:** once on a date, or repeated every 1 to 30 days, every 1 to 12 weeks on the ticked weekdays, or every 1 to 12 months on a day of the month (in a shorter month: on its last day). The time is that of the server, which the page shows;
+- **the number of copies** of .rsc and of .backup that the server keeps for each router, 1 to 50. When a new copy has arrived and its size is right, the oldest one of the same automatic backup is deleted. If a backup fails, nothing is deleted. Backups made by hand or before an update are never touched;
+- **the routers:** all, also new ones, or only the ticked ones.
+
+**Run now** starts it at once, and the switch turns it off and on. The routers are done one after another. One that fails gets a second try after 10 minutes, and the page and the log say why it failed. A backup that was missed because the server was off is made once, as soon as it runs again. The files are deleted on the router after they have been copied. RouterOS 7.13 or newer is needed; older versions can only hand over a small .rsc. Removing an automatic backup keeps its copies. They are in the list **Saved backups**, with the mark **automatic**. The export of routers does not include the timers.
+
+### Security check
+
+The page **Security check** reads the settings of one router (**Check**) or of all (**Check all**), only when you click. It changes nothing on the router and the result is not saved. **Danger** comes first, then **Weak** and **Hint**, each with the reason and what to do. What is in order is folded at the end. It looks at:
+
+- the user `admin`, administrators that may log in from everywhere, and the connection of this page;
+- IP services: which ones are on, not encrypted, on their default port, or reachable from the internet;
+- the firewall: whether unknown connections from the internet reach the router or the network behind it, DNS over UDP and TCP from the internet, invalid connections, rules that never work because a rule above them takes everything (wrong order), and IPv6;
+- TCP SynCookies, the RouterOS version, neighbor discovery, MAC Telnet and MAC WinBox, SOCKS, proxy, UPnP, bandwidth server, RoMON and SNMP.
+
+It is a help and not a guarantee. It reads the rules and does not attack the router, and it cannot follow every condition, such as address lists and limits.
 
 ## Good to know
 
@@ -247,7 +270,7 @@ Backups hold passwords and keys. The program never deletes them by itself, so lo
 - **Online and Offline:** the two buttons beside the search of the Overview show only the routers that are online, or only those that are not. They work together with the search and the filters at the top right, and each shows how many routers it has. Click the same button again to see all. Offline also shows routers marked **problem**, which answer with an error; a router that is still being checked is in neither.
 - **Restart and Shutdown** ask first and are written to the log. They are off while a router does not answer. A router that was shut down cannot be switched on from here: somebody has to unplug its power and plug it in again.
 - **Filters:** client, device type (Router, Access point, Switch) and device, on every page about routers. Devices with the same name are one entry, for example `L009UiGS-2HaxD (2)`, and it shows all of them. The type is set in **Device settings**.
-- **Location and clients:** the tables that show several routers have the columns **Client**, **Location** and **Device**. Every client has a table of its own, with its own heading line. The search of a table also finds a location. Where routers are ticked or chosen, they are written as name - location - client.
+- **Location and clients:** in the tables that show several routers, every client has a table of its own, with its name above it and the columns **Location** and **Device**. All tables of a page have their columns at the same place. The search also finds a client or a location. Where routers are ticked or chosen, they are written as name - location - client.
 - **Registered devices:** this tab of **WiFi and LTE** shows the devices that are connected over WiFi now, like `/interface/wifi/registration-table print`: interface, SSID, MAC address, signal, band, authentication, uptime, rates and traffic. Every router has a table of its own, with its name above it, also when nobody is connected. Routers without WiFi are left out. The older `wireless` package and RouterOS 6 work too, and show the last IP address in addition. Sent and Received are seen from the router. The list is refreshed every 20 seconds and only shown: nothing can be changed there.
 - **Locations of a client:** a thin line separates the routers of different locations in the tables of **Interfaces**, **WiFi and LTE**, **Addresses**, **Bridge**, **VLANs**, **Routes**, **Address lists**, **WireGuard**, **Scripts & Scheduler**, **Users** and **Files**.
 - **DNS of Arnes:** the Edit window of a card on the tab **DNS** has the button **Apply Arnes DNS Servers**. It fills in 193.2.1.66 and 193.2.1.72 in place of the servers in the boxes. More can be added with **Add another**, and nothing is sent before **Review change**.
@@ -299,6 +322,7 @@ Backups hold passwords and keys. The program never deletes them by itself, so lo
 | `tls/` | The self-signed certificate, and your own as `own-cert.pem` and `own-key.pem` after `use-cert` |
 | `state.json` | When each router was last seen, its last figures and the last update check |
 | `queue.json` | The running or last update queue |
+| `timers.json` | The automatic backups: times, numbers of copies, routers and the last result |
 | `backups/` | Copies of BACKUP and RSC files, one folder per client |
 | `log.jsonl` | The newest logins, changes and errors, without passwords or script sources. 1,000 lines unless you choose 2,000, 3,000, 5,000 or 10,000 on the Log page |
 | `settings.json` | Settings chosen in the page: the size of the log |
@@ -313,10 +337,11 @@ The program is meant to run on Ubuntu. Windows is only for development and the d
 ```
 cargo test
 powershell -ExecutionPolicy Bypass -File tests\ui-check.ps1
+powershell -ExecutionPolicy Bypass -File tests\ui-check.ps1 -Steps ui-new -Port 8501
 bash tests/install-check.sh target/release/mt-web     (Linux only)
 ```
 
-The last one runs `install.sh` in a throwaway view in memory and changes nothing on the computer. The second command needs `cargo build --release` first. It clicks through the demo in a hidden Edge window and saves screenshots in `target\ui`.
+The last one runs `install.sh` in a throwaway view in memory and changes nothing on the computer. The second command needs `cargo build --release` first. It clicks through the demo in a hidden Edge window and saves screenshots in `target\ui`. The third does the same for the tables, **Automatic backups** and **Security check** (`target\ui-new`), and can run at the same time.
 
 ## Author and license
 
