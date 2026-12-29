@@ -41,8 +41,8 @@ Each [release on GitHub](https://github.com/Urajmal/mt-web-overseer/releases/lat
 
 | File | What it is |
 |---|---|
-| `mt-web_0.18.0-1_amd64.deb` | The Ubuntu package (amd64) |
-| `mt-web_0.18.0-1_amd64.deb.sig` | Its signature. Updates from the page install only signed packages |
+| `mt-web_0.20.0-1_amd64.deb` | The Ubuntu package (amd64) |
+| `mt-web_0.20.0-1_amd64.deb.sig` | Its signature. Updates from the page install only signed packages |
 | `SHA256SUMS` | Checksums of all files: `sha256sum -c --ignore-missing SHA256SUMS` checks the ones you downloaded |
 | `MikroTik-Web-Overseer-Manual.pdf` | All manuals below in one PDF |
 | `MikroTik-Web-Overseer.nfo` | One page: what it does, install, first steps |
@@ -54,10 +54,10 @@ What changed in each version: [CHANGELOG.md](CHANGELOG.md).
 
 ### With the package (easiest)
 
-`dist/` holds the package `mt-web_0.18.0-1_amd64.deb` and seven manuals. Copy the package to the server and run:
+`dist/` holds the package `mt-web_0.20.0-1_amd64.deb` and seven manuals. Copy the package to the server and run:
 
 ```
-sudo apt install ./mt-web_0.18.0-1_amd64.deb
+sudo apt install ./mt-web_0.20.0-1_amd64.deb
 sudo -u mt-web mt-web set-login
 sudo systemctl restart mt-web
 ```
@@ -200,7 +200,7 @@ Browsers that trusted the old certificate will ask again, and mt-overseer report
 
 The two encrypted ones need a certificate on the router. There are two ways:
 
-- **With the button:** add the router with HTTP or API over your LAN or a tunnel, open its page and press **Enable HTTPS** or **Enable API-SSL**. It makes the certificates, limits the service to the same addresses, checks the new connection and switches to it.
+- **With the button:** add the router with HTTP or API over your LAN or a tunnel, open its page and press **Enable HTTPS** or **Enable API-SSL**. It makes the certificates, limits the service to the same addresses, checks the new connection and switches to it. Only after that it turns off the service without encryption, `www` or `api`. Other programs that use it lose their connection.
 - **By hand:** with the commands below. They were not tried on a router, so check them as you go. Replace `SERVER-IP` and the password with your own. Newer RouterOS 7 versions say `available-from` instead of `address` in the two service commands.
 
 ```
@@ -249,10 +249,11 @@ The page **Security check** reads the settings of one router (**Check**) or of a
 
 - the user `admin`, administrators that may log in from everywhere, and the connection of this page;
 - IP services: which ones are on, not encrypted, on their default port, or reachable from the internet;
+- WinBox: open to every IP address of the internet is **Danger**, open to certain addresses is **Weak** and lists them, with the entries of address lists;
 - the firewall: whether unknown connections from the internet reach the router or the network behind it, DNS over UDP and TCP from the internet, invalid connections, rules that never work because a rule above them takes everything (wrong order), and IPv6;
 - TCP SynCookies, the RouterOS version, neighbor discovery, MAC Telnet and MAC WinBox, SOCKS, proxy, UPnP, bandwidth server, RoMON and SNMP.
 
-It is a help and not a guarantee. It reads the rules and does not attack the router, and it cannot follow every condition, such as address lists and limits.
+It is a help and not a guarantee. It reads the rules and does not attack the router, and it cannot follow every condition, such as limits. Address lists are followed only for WinBox.
 
 ## Good to know
 
@@ -299,7 +300,8 @@ It is a help and not a guarantee. It reads the rules and does not attack the rou
   - **LEDs:** Disable sets `all-leds-off=immediate`, Enable sets `all-leds-off=never`. A router without this setting shows "Not available". Some models keep a few LEDs on.
   - The service that this page uses on a router is never turned off. `api-ssl` and `www-ssl` get a certificate when they have none. For the ticked routers the page reads which services are on and shows a green **On**, a red **Off**, or for example `On: 1 of 2` when the routers differ. Every line has both buttons, and only one that changes something is highlighted and can be clicked; both, when the routers differ or one does not answer. A service that is turned on keeps its address limit, and the result says so when there is none: then limit it in the firewall or under IP > Services.
   - **reverse-proxy** exists only on newer versions of RouterOS 7; elsewhere the page shows "Not available". It uses port 443, the same as `www-ssl`. A service is not turned on while another one that is on has the same port, because only one of them would answer.
-  - **Block DNS from the internet** adds two firewall rules, for UDP and for TCP: `/ip/firewall/filter add chain=input action=drop protocol=udp in-interface-list=WAN dst-port=53`, and the same with `protocol=tcp`. They go above all other input rules, because an accept rule before them would win. Rules that are there already are not added again, and a disabled one is turned on. If the interface list `WAN` is empty or missing, nothing is changed. The state is **On** only when both rules are there. It is not part of **Push all**.
+  - **Winbox port (8291)** only shows. For each ticked router it says from which addresses on the internet WinBox can be reached: everybody, certain addresses (with the entries of the address list that the rule uses), or nobody. The page works this out from IP > Services, the raw and input rules in their order, and the address lists; it does not try the port. It covers IPv4, not IPv6 and not port forwards to other devices. **Not certain** means that a rule has a condition that cannot be judged; its number is shown. If WinBox uses another port, that one is checked. The addresses are a table: the address, its name or the comment of the address list, and a pencil. With the pencil you give an address a name of your own, for example of your office. It is then shown beside this address for every router. Names are kept on this server (`devices.json`), and nothing is written to the routers.
+  - **Block DNS from the internet** adds two firewall rules, for UDP and for TCP: `/ip/firewall/filter add chain=input action=drop protocol=udp in-interface-list=WAN dst-port=53`, and the same with `protocol=tcp`. They go above all other input rules, because an accept rule before them would win. Rules that are there already are not added again, and a disabled one is turned on. If the interface list `WAN` is empty or missing, nothing is changed. The state is **On** when an enabled rule drops, rejects or tarpits UDP port 53 on its way to the router, in the filter or raw rules. Where it blocks does not count: the interface list WAN, ether1 or a PPPoe connection are all fine. The order of the rules is not judged here; **Security check** does that. TCP port 53 is not part of the state. It is not part of **Push all**.
   - **Cloud, Enable** sets `ddns-enabled=yes`, the update interval from the box (5m) and `update-time=yes`, then runs Force Update. **Disable** sets `ddns-enabled=auto` (`no` on versions before 7.17) and removes the interval. It is refused for a router that this page reaches by its Cloud address.
   - **SI address list:** the script can be edited before it is pushed. The text is kept for the next time only when a user with **Webpage settings** pushed it. **Original** puts the original one back.
 - **Resources** shows System > Resources of every router. **DHCP client** (a tab of **DHCP, DNS & Routes**) only shows data; change it in WinBox.

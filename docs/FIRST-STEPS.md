@@ -189,7 +189,7 @@ If **Test connection** fails, TROUBLESHOOTING.md and the error text say why. The
 
 ## Step 9. Make the connection encrypted
 
-If you added the router with HTTP or API, open its card and press **Enable HTTPS** (or **Enable API-SSL** for API). The page makes the certificates on the router, limits the service to the same addresses, checks the new connection and switches to it.
+If you added the router with HTTP or API, open its card and press **Enable HTTPS** (or **Enable API-SSL** for API). The page makes the certificates on the router, limits the service to the same addresses, checks the new connection and switches to it. Then it turns off the service without encryption (HTTP or API) on the router. Other programs that use it lose their connection.
 
 To do it by hand in WinBox instead, README.md, section "Which protocol for a router", has the commands.
 
@@ -216,7 +216,9 @@ Every change shows the old and new values first and is sent only after a second 
 
   If the mark is **failed**, the page still uses the old login. If it is **unknown**, save the password that is shown and look under **Create & Edit Users** whether the new user is there.
 - **Arnes DNS**: menu **DHCP, DNS & Routes**, tab **DNS**, button **Edit** of a router, then **Apply Arnes DNS Servers**. Use **Add another** for your own servers. Then **Review change**.
-- **Block DNS from the internet**: menu **Basic settings**. Tick the routers and click the arrow. It needs the interface list WAN on the router, with the internet interface in it.
+- **Static addresses** of the DNS server: the same **Edit** window shows them, below **Answer requests from the network**. They are only shown; change them in WinBox under IP > DNS > Static.
+- **Block DNS from the internet**: menu **Basic settings**. Tick the routers and click the arrow. It needs the interface list WAN on the router, with the internet interface in it. The status is a green **On** as soon as a firewall rule of the router drops UDP port 53, also when your own rule names ether1 or a PPPoe connection instead of WAN.
+- **Winbox port (8291)**: menu **Basic settings**. Tick the routers to see from which addresses on the internet WinBox can be reached. If it says **Open to all**, limit it to your own addresses, or use WinBox only through WireGuard. To see whose address it is, click the pencil beside it, enter a **Name** and click **Save name**. The name is then shown for every router. It is kept on this server, not on the routers.
 - **Upload** a file: menu **Files**, tab **Upload**. Choose the router, click **Choose file**, then the blue button. A file that is already on the router is never replaced.
 - **Online** and **Offline**: menu **Overview**, beside the search. They show only the routers that answer, or only those that do not. Both follow the filters at the top right. Click the same button again to see all routers.
 - **Needs update**: menu **Updates and backups**. It shows only the routers with a new RouterOS or firmware. Click it again to see all routers.

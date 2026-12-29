@@ -1040,6 +1040,11 @@ fn seed(branch: bool) -> (HashMap<String, Value>, HashMap<String, Vec<u8>>) {
         json!({"dst-address": net("0/24"), "gateway": "bridge", "distance": "0", "active": "true", "dynamic": "true", "routing-table": "main"}),
         json!({"dst-address": "10.99.0.0/16", "gateway": net("2"), "distance": "1", "active": "true", "routing-table": "main", "comment": "Warehouse"}),
     ]);
+    put("ip/dns/static", vec![
+        json!({"name": "router.lan", "address": net("1"), "ttl": "1d", "type": "A"}),
+        json!({"name": "nas.lan", "address": net("20"), "ttl": "1d", "type": "A", "comment": "Backups"}),
+        json!({"name": "files.lan", "cname": "nas.lan", "ttl": "1d", "type": "CNAME", "disabled": "true"}),
+    ]);
     put("ip/firewall/filter", vec![
         json!({"chain": "input", "action": "accept", "connection-state": "established,related,untracked", "comment": "Known connections", "log": "false", "bytes": "918273645", "packets": "1290341"}),
         json!({"chain": "input", "action": "drop", "connection-state": "invalid", "comment": "Broken packets", "log": "false", "bytes": "40233", "packets": "812"}),

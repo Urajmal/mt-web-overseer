@@ -222,7 +222,7 @@ await click('Check', () => of('Branch'));
 await until('findings', () => all('.finding', of('Branch')).length > 5);
 check(!all('.finding', of('Office')).length, 'only the chosen router');
 const text = of('Branch').textContent;
-for (const x of ['TCP SynCookies are off', 'MAC WinBox also works on the internet side', 'UPnP is on', 'DNS from the internet (UDP and TCP) is blocked', 'in order']) check(text.includes(x), x + ': ' + text);
+for (const x of ['TCP SynCookies are off', 'MAC WinBox also works on the internet side', 'UPnP is on', 'DNS from the internet (UDP and TCP) is blocked', 'in order', 'winbox is on, on its default port 8291, open to certain addresses', 'Address list admins', '198.51.100.0/24']) check(text.includes(x), x + ': ' + text);
 
 //# 09-security-all
 await click('Check all');
@@ -230,6 +230,8 @@ for (let i = 0; i < 60 && all('.checked').some((x) => /not checked yet|checking/
 const pool = all('.checked').find((x) => x.querySelector('h3').textContent.startsWith('Pool house'));
 check(pool.textContent.includes('failed') && all('.finding', pool).length === 0, 'an offline router: ' + pool.textContent);
 check(all('.checked').filter((x) => all('.finding', x).length > 3).length === 4, 'the four others');
+const winbox = all('.finding', all('.checked').find((x) => x.querySelector('h3').textContent.startsWith('Reception'))).find((f) => f.textContent.includes('winbox is on'));
+check(winbox.textContent.startsWith('Danger') && winbox.textContent.includes('open to the whole internet'), winbox.textContent);
 check(document.documentElement.scrollWidth <= innerWidth, 'not wider than the window');
 const links = all('.finding a').map((a) => a.getAttribute('href'));
 check(links.length && links.every((x) => x.includes('?device=demo')), links.join());

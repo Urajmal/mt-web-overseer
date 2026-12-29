@@ -109,10 +109,10 @@ pub fn enable(c: &Client, api: bool, host: &str) -> Res<Secure> {
     Ok(Secure { port: text(s, "port").parse().unwrap_or(port), fingerprint: text(&own, "fingerprint").to_lowercase(), notes })
 }
 
-/// Turns plain HTTP off. Only called over the new connection.
-pub fn disable_www(c: &Client) -> Res<bool> {
+/// Turns the service without encryption off, `www` or `api`. Only called over the new connection.
+pub fn disable_plain(c: &Client, name: &str) -> Res<bool> {
     let services = router(c.get("ip/service"))?;
-    match service(&services, "www").filter(|s| s["disabled"] != "true") {
+    match service(&services, name).filter(|s| s["disabled"] != "true") {
         Some(s) => written(c.call("PATCH", &format!("ip/service/{}", text(s, ".id")), Some(&json!({"disabled": "true"})), false)).map(|_| true),
         None => Ok(false),
     }

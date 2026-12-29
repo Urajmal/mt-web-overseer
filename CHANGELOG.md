@@ -3,6 +3,20 @@
 All published and unpublished versions of MikroTik Web Overseer (`mt-web`), newest first.
 Made from `packaging/debian/changelog` by `packaging/changelog-md.sh`. Do not edit by hand.
 
+## 0.20.0 (2026-12-29)
+
+- Enable API-SSL: once the certificate is made and the page reaches the router over API-SSL, plain API (api) is turned off, as plain HTTP already was after Enable HTTPS. Other programs that use api lose their connection.
+- Basic settings, Block DNS from the internet: On as soon as an enabled firewall rule for the router drops UDP port 53, whatever interface or interface list it names: WAN, ether1 or a PPPoe connection.
+- Basic settings, Winbox port (8291): the addresses are a table with the same columns for every router. The pencil gives an address a name of your own, which is shown for all routers. Names are kept on this server only.
+- DHCP, DNS & Routes, DNS: Edit also shows the static addresses of the router (IP &gt; DNS &gt; Static), below Answer requests from the network.
+- New since 0.18.0 as well: who on the internet can reach WinBox, in Security check and Basic settings. See 0.19.0, which was not published by itself.
+
+## 0.19.0 (2026-12-28)
+
+- Security check: says who on the internet can reach WinBox. Open to every IP address is Danger. Open only to certain addresses is Weak, and these addresses are listed, also those of an address list. Not open to the internet is only a Hint now, also on the default port 8291.
+- Basic settings: new card Winbox port (8291). It shows for each ticked router from which addresses on the internet the port can be reached, with the entries of the address lists. It changes nothing.
+- Both follow IP &gt; Services, the raw and the input rules in their order, chains of their own, and address lists. When a rule has a condition that cannot be judged, they say so.
+
 ## 0.18.0 (2026-12-27)
 
 - The first line of the tables has a colour, like the titles in Basic settings, so that tables are easy to tell apart: on all pages with tables about routers, in the list of the Overview, in Updates and backups, Log, Webpage users, and the title of the card SI address list.

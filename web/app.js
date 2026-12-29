@@ -341,6 +341,26 @@ function control(f, value) {
 
 const ARNES_DNS = ['193.2.1.66', '193.2.1.72'];
 
+/** The static entries of IP > DNS > Static, one text box each, below the DNS settings. They are only shown. */
+function staticAddresses(device) {
+  const items = h('div', { class: 'items', id: 'dns-static' }, h('small', { class: 'muted' }, 'Loading…'));
+  const say = (text) => items.replaceChildren(h('small', { class: 'muted' }, text));
+  const entry = (r) => {
+    const type = r.type && r.type !== 'A' ? `${r.type} ` : '';
+    const to = r.address || r.cname || r['forward-to'] || r['mx-exchange'] || r.ns || r.text || r['srv-target'] || '';
+    const notes = [r.comment, r.ttl && `TTL ${r.ttl}`, r.disabled === 'true' && 'disabled'].filter(Boolean).join(', ');
+    return `${r.name || r.regexp || ''} = ${type}${to}${notes ? ` (${notes})` : ''}`;
+  };
+  api('GET', `dns-static?device=${encodeURIComponent(device)}`).then((v) => {
+    const { rows, error } = v.results[0];
+    if (!rows) return say(`Could not be read: ${error ?? 'no answer'}`);
+    if (!rows.length) return say('None on this router');
+    items.replaceChildren(...rows.map((r) => h('div', null, h('input', { value: entry(r), title: entry(r), readOnly: true, 'aria-label': 'Static address' }))));
+  }).catch((e) => say(`Could not be read: ${e.error ?? e}`));
+  return h('div', { class: 'field wide', role: 'group', 'aria-label': 'Static addresses' }, h('span', { class: 'label' }, 'Static addresses'), items,
+    h('small', null, 'Only shown. Change them in WinBox under IP > DNS > Static'));
+}
+
 /** Add form when `row` is missing, otherwise edit form. */
 function openForm(t, device, row) {
   const noun = t.noun ?? t.title.toLowerCase();
@@ -375,6 +395,7 @@ function openForm(t, device, row) {
       const servers = controls.find(([f]) => f.name === 'servers')[1];
       servers.el.append(h('div', { class: 'line', id: 'arnes' }, button('Apply Arnes DNS Servers', 'check', () => servers.fill(ARNES_DNS), 'small'), h('small', null, ARNES_DNS.join(', then '))));
     }
+    if (t.key === 'dns' && row) body.querySelector('.fields').append(staticAddresses(device));
     const shown = new Set([...t.fields.map((f) => f.name), ...t.columns, ...Object.keys(t.fixed ?? {}), '.id', 'disabled', 'dynamic', 'bytes', 'packets']);
     const other = row && Object.entries(row).filter(([k, v]) => !shown.has(k) && v !== '' && v !== 'false');
     if (other?.length) {
@@ -745,8 +766,8 @@ function makeSecure(d) {
         'Create a certificate authority and a certificate, mt-overseer-ca and mt-overseer-https. Existing ones are used again.',
         `Turn on the service ${target}, normally on port ${port}. It gets the same address limit as ${plain} or WinBox.`,
         `Connect over ${name} and compare the certificate. Only if that works, this page uses it from now on.`,
-        d.proto === 'http' && 'Turn off plain HTTP (www). Other programs that use it lose their connection.',
-      ].filter(Boolean).map((x) => h('li', null, x))),
+        `Turn off plain ${d.proto === 'http' ? 'HTTP' : 'API'} (${plain}). Other programs that use it lose their connection.`,
+      ].map((x) => h('li', null, x))),
       banner('note', `The router's firewall must allow the port. It is not changed here. Small routers may need a minute.`), note);
     const go = button(`Enable ${name} on ${d.name}`, 'lock', () => busy(go, async () => {
       note.replaceChildren(h('p', { class: 'muted' }, 'Working. This can take a minute…'));
@@ -1741,6 +1762,31 @@ function adminView(tabs, replace = false) {
     box];
 }
 
+// ---- who reaches WinBox ----
+
+/** The addresses that get in, for each rule or address list. A long list is folded. */
+const openTo = (groups) => (groups ?? []).map((g) => {
+  const where = [g.list && `Address list ${g.list}`, g.rule ? `input rule ${g.rule}` : 'no rule stops them'].filter(Boolean).join(', ');
+  const all = h('div', { class: 'chips' }, g.items.map((x) => h('span', { title: x.comment || '' }, x.address, x.comment && h('small', null, ` ${x.comment}`))),
+    g.total > g.items.length && h('span', null, `and ${g.total - g.items.length} more`));
+  const count = `${g.total} ${g.total === 1 ? 'entry' : 'entries'}`;
+  return h('div', { class: 'open-to' }, g.total > 12 ? h('details', null, h('summary', null, `${where}: ${count}`), all) : [h('small', { class: 'muted' }, where), all]);
+});
+const plainAddress = (a) => a.trim().replace(/\/32$/, '');
+/** The same as a table, one address in each line: address, name or comment, and the button that names it. All of them have equal columns. */
+const openTable = (groups, names, rename) => (groups ?? []).map((g) => {
+  const where = [g.list && `Address list ${g.list}`, g.rule ? `input rule ${g.rule}` : 'no rule stops them'].filter(Boolean).join(', ');
+  const line = (x) => {
+    const name = names[plainAddress(x.address)];
+    return h('tr', null, h('td', { class: 'mono' }, x.address), h('td', null, name && h('strong', null, name), x.comment && h('small', { class: 'muted' }, name ? ` ${x.comment}` : x.comment)),
+      h('td', { class: 'give' }, rename && iconButton(`Name ${x.address}`, 'edit', () => rename(plainAddress(x.address)))));
+  };
+  const all = h('div', { class: 'ip-scroll' }, h('table', { class: 'ips', 'aria-label': where }, h('tbody', null, g.items.map(line))),
+    g.total > g.items.length && h('p', { class: 'muted' }, `and ${g.total - g.items.length} more`));
+  return h('div', { class: 'open-to' }, g.total > 12 ? h('details', null, h('summary', null, `${where}: ${g.total} entries`), all) : [h('small', { class: 'muted' }, where), all]);
+});
+const WINBOX = { all: ['Open to all', 'bad', 'alert'], some: ['Open to some', 'warn', 'alert'], unsure: ['Not certain', 'warn', 'alert'], none: ['Not open', 'good', 'check'], off: ['WinBox is off', '', null] };
+
 // ---- Basic settings ----
 
 // In pairs: each service next to its encrypted one, then the two terminals.
@@ -1908,7 +1954,7 @@ async function basicView(view, mine) {
   });
 
   // Identity is different on every router, so each ticked one has its own line.
-  const names = h('tbody', null);
+  const nameRows = h('tbody', null);
   const nameLines = new Map();
   const nameLine = (d) => {
     const current = h('td');
@@ -1940,12 +1986,61 @@ async function basicView(view, mine) {
     for (const d of list) if (!nameLines.has(d.id)) nameLines.set(d.id, nameLine(d));
     const key = list.map((d) => d.id).join();
     // The lines stay in place while somebody types into one of them.
-    if (key !== nameKey) names.replaceChildren(...(list.length ? list.map((d) => nameLines.get(d.id).tr) : [h('tr', null, h('td', { class: 'name' }, blank()), h('td', null, blank()), about('Tick a router at the top'), h('td', { class: 'do' }))]));
+    if (key !== nameKey) nameRows.replaceChildren(...(list.length ? list.map((d) => nameLines.get(d.id).tr) : [h('tr', null, h('td', { class: 'name' }, blank()), h('td', null, blank()), about('Tick a router at the top'), h('td', { class: 'do' }))]));
     nameKey = key;
     for (const d of list) nameLines.get(d.id).paint();
   });
   const identityBlock = block('Identity', 'System > Identity', ['Router', 'Identity now', ['New identity']], []);
-  identityBlock.querySelector('tbody').replaceWith(names);
+  identityBlock.querySelector('tbody').replaceWith(nameRows);
+
+  // Who on the internet reaches WinBox, with a line for each ticked router.
+  const winboxBlock = block('Winbox port (8291)', 'IP > Services and Firewall', ['Router', 'Status', ['Open to these addresses on the internet']], [],
+    h('p', { class: 'muted' }, 'Only shown, nothing is changed here. Worked out from IP > Services, the firewall rules and the address lists, for IPv4. Port forwards to other devices are not included.'));
+  const winboxLines = winboxBlock.querySelector('tbody');
+  let names = saved.names ?? {};
+  const winboxSeen = new Map();
+  /** Asks for the name of an address. It is kept on this server and is the same for all routers. */
+  const rename = state.full && ((address) => dialog(`Name ${address}`, (body, foot, close) => {
+    const field = control({ label: 'Name', help: 'Shown beside this address for every router. Empty removes the name. Nothing is changed on the routers' }, names[address] ?? '');
+    const problem = h('div');
+    const save = button('Save name', 'check', () => busy(save, async () => {
+      try {
+        names = (await api('POST', 'basic/name', { address, name: field.read() })).names;
+      } catch (e) { return problem.replaceChildren(errorBanner(e)); }
+      close();
+      winboxSeen.clear();
+      paintNow();
+    }), 'primary');
+    field.el.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !save.disabled) save.click(); });
+    body.append(field.el, problem);
+    foot.append(button('Cancel', null, close), save);
+  }));
+  const winboxCell = (v) => {
+    if (v.error) return [badge('Unknown'), [v.error]];
+    const w = v.winbox;
+    if (!w) return [badge('Not available'), [h('span', { class: 'muted' }, 'The router does not show its services or firewall rules')]];
+    const text = {
+      all: () => h('strong', null, `Every IP address${w.except ? ', except some that are blocked' : ''}. ${w.by ? `Input rule ${w.by} lets them in` : 'No input rule drops them'}`),
+      unsure: () => `Conditions of these input rules cannot be judged here: ${w.unclear.join(', ')}`,
+      none: () => h('span', { class: 'muted' }, 'Nobody on the internet'),
+      off: () => h('span', { class: 'muted' }, 'The service is turned off'),
+    }[w.state]?.();
+    const inner = w.local.length > 0 && w.state !== 'off' && h('details', null, h('summary', { class: 'muted' }, 'Private addresses that are allowed too'), openTable(w.local, names, rename));
+    return [badge(...WINBOX[w.state]), [w.port !== '8291' && w.state !== 'off' && h('div', null, `WinBox uses port ${w.port} on this router`), text && h('div', null, text), openTable(w.open, names, rename),
+      w.limit && w.state !== 'off' && h('div', { class: 'muted' }, `The service accepts only ${w.limit.replaceAll(',', ', ')}`), inner]];
+  };
+  painters.push((list) => {
+    const lines = list.map((d) => {
+      const v = now.get(d.id);
+      // A line is drawn again only for a new answer, so that an opened list stays open.
+      if (winboxSeen.get(d.id)?.v !== v || !winboxSeen.has(d.id)) {
+        const [status, cell] = v ? winboxCell(v) : [badge('…'), []];
+        winboxSeen.set(d.id, { v, tr: h('tr', null, h('td', { class: 'name' }, d.name), h('td', null, status), h('td', { colSpan: 3, class: 'reach' }, cell)) });
+      }
+      return winboxSeen.get(d.id).tr;
+    });
+    winboxLines.replaceChildren(...(lines.length ? lines : [h('tr', null, h('td', { class: 'name' }, blank()), h('td', null, blank()), h('td', { colSpan: 3, class: 'muted' }, 'Tick a router at the top'))]));
+  });
 
   const reset = button('Original', null, () => { source.value = saved.script; source.dispatchEvent(new Event('input')); }, 'small');
   reset.title = 'Puts the original script back into the box';
@@ -1966,6 +2061,7 @@ async function basicView(view, mine) {
       h('div', { class: 'column' },
         block('IP services', 'IP > Services', ['Name', 'Status', ['']], services,
           h('p', { class: 'muted' }, 'The service this page uses on a router is never turned off. api-ssl and www-ssl get a certificate if they have none. reverse-proxy uses port 443 like www-ssl, so only one of them can be on, unless you change a port.')),
+        winboxBlock,
         block('RoMON', 'Tools > RoMON', ['Name', 'Status', ['']], switchLine('RoMON', 'romon', (v) => v.romon, { cells: about('Reach routers through other routers with WinBox') })),
         block('TCP SynCookies', 'IP > Settings', ['Name', 'Status', ['']], switchLine('SynCookies', 'syncookies', (v) => v.syncookies, { title: 'TCP SynCookies', cells: about('Protect the router itself against SYN floods') }))),
       h('div', { class: 'column' },
@@ -1974,7 +2070,7 @@ async function basicView(view, mine) {
         block('Logging', 'System > Logging', ['Name', 'Status', 'Lines kept', ''],
           h('tr', null, h('td', { class: 'name' }, 'Memory log'), logStatus, h('td', null, kept), h('td'), h('td', { class: 'do' }, h('div', null, push('Push Logging', ['logging']))))),
         block('Block DNS from the internet', 'IP > Firewall', ['Name', 'Status', ['']],
-          h('tr', null, h('td', { class: 'name' }, 'DNS from WAN'), dnsStatus, about('Drops port 53, UDP and TCP, from the interface list WAN'), h('td', { class: 'do' }, h('div', null, push('Push Block DNS', ['dns']))))),
+          h('tr', null, h('td', { class: 'name' }, 'DNS from WAN'), dnsStatus, about('On when a firewall rule drops UDP port 53, from any interface'), h('td', { class: 'do' }, h('div', null, push('Push Block DNS', ['dns']))))),
         block('Cloud', 'IP > Cloud', ['Name', 'Status', 'Update interval', 'DNS name'], switchLine('Cloud DDNS', 'cloud', (v) => v.cloud && v.cloud.on, { title: 'Cloud', more: () => ({ interval: interval.value.trim() }), cells: [h('td', null, interval), cloudName] })),
         block('LEDs', 'System > LEDs', ['Name', 'Status', ['']], switchLine('All LEDs', 'leds', (v) => v.leds, { title: 'all LEDs', cells: about('Disable turns them off at once. Some models keep a few on') })),
         identityBlock)),
@@ -2709,7 +2805,7 @@ function securityView(view) {
   const parts = new Map(devices.map((d) => [d.id, { badges: h('span', { class: 'marks' }), body: h('div', { class: 'stack' }) }]));
   const say = (level, n) => badge(`${n} ${LEVELS[level][0].toLowerCase()}${level === 'note' && n > 1 ? 's' : ''}`, LEVELS[level][1], LEVELS[level][2]);
   const finding = (d, f) => h('div', { class: 'finding' }, badge(LEVELS[f.level][0], LEVELS[f.level][1], LEVELS[f.level][2]),
-    h('div', null, h('strong', null, f.title), h('span', { class: 'muted' }, ` · ${f.area}`), f.why && h('p', null, f.why), f.fix && h('p', { class: 'muted' }, f.fix,
+    h('div', null, h('strong', null, f.title), h('span', { class: 'muted' }, ` · ${f.area}`), f.why && h('p', null, f.why), openTo(f.open), f.fix && h('p', { class: 'muted' }, f.fix,
       f.go && [' ', h('a', { href: link(f.go, d.id) }, `Open ${state.sections.find((x) => x.key === f.go)?.title ?? f.go}`)])));
   const paint = (d) => {
     const { badges, body } = parts.get(d.id);
@@ -2748,7 +2844,7 @@ function securityView(view) {
     h('div', { class: 'bar' }, h('span', { class: 'muted' }, 'Reads the settings of a router and shows what is weak. It starts only with a button, and changes nothing.'), h('div', { class: 'grow' }), forgetAll, everything),
     ...perClient(devices, (d) => d.client).map((own) => h('section', { class: 'client-cards' }, h('h2', null, clientName(own[0])), own.map((d) =>
       h('section', { class: 'card part checked', 'data-id': d.id }, h('div', { class: 'bar' }, h('h3', null, [d.name, d.location].filter(Boolean).join(' - ')), parts.get(d.id).badges, h('div', { class: 'grow' }), forgets.get(d.id), buttons.get(d.id)), parts.get(d.id).body)))),
-    h('p', { class: 'muted' }, 'A help, not a guarantee: conditions such as address lists and limits are not all followed, and services in containers or port forwards are not tested.'));
+    h('p', { class: 'muted' }, 'A help, not a guarantee: conditions such as address lists (except for WinBox) and limits are not all followed, and services in containers or port forwards are not tested.'));
   devices.forEach(paint);
 }
 

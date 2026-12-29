@@ -117,6 +117,9 @@ Every feature of mt-overseer 0.4.0, and of its finished local branches, with its
 | Automatic backups by day, week or month, with a number of copies for each router | done (0.17.0) | **Automatic backups**. At most 10. Only their own oldest copies are deleted |
 | Log of the automatic backups, made or not made for each router | done (0.18.0) | **Automatic backups**, below the timers. **Forget** empties and closes it. A failed backup is not repeated by itself |
 | Security check of a router | done (0.17.0) | **Security check**. Only with a button, changes nothing. **Forget** closes a result (0.18.0) |
+| Who on the internet reaches WinBox, with the entries of address lists | done (0.19.0) | **Security check**, and **Basic settings**, card **Winbox port (8291)**. IPv4, only shown |
+| Names for the addresses that reach WinBox, in a table | done (0.20.0) | **Basic settings**, card **Winbox port (8291)**. Kept on the server only |
+| Static DNS entries | done (0.20.0) | **DHCP, DNS & Routes**, tab **DNS**, **Edit**. Only shown |
 | Coloured first line in tables | done (0.18.0) | All tables about routers, Updates and backups, Log, Webpage users |
 | Newest 15 saved backups, older ones behind an arrow | done (0.18.0) | **Updates and backups**, 35 more with each click |
 | Firewall address lists | done (0.9.0) | **Firewall**, tab **Address lists** |

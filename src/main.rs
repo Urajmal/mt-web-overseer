@@ -1,6 +1,7 @@
 use mt_web::config::{Config, SYSTEM_FILE};
 use mt_web::store::{Customer, Device, Proto};
 use mt_web::{api::App, auth, files, release, server, sim, sim::Sim, site, tls};
+use serde_json::json;
 use std::io::IsTerminal;
 use std::net::{IpAddr, TcpListener};
 use std::path::{Path, PathBuf};
@@ -224,6 +225,20 @@ fn add_demo(app: &App) -> Result<(), String> {
                 cloud["ddns-enabled"] = "yes".into();
                 cloud["dns-name"] = format!("demo{:04x}.sn.mynetname.net", 0xb7a1 + n).into();
                 cloud["public-address"] = format!("203.0.113.{}", 24 + n * 33).into();
+                // WinBox is open on both: on Branch to an address list, on Reception to everybody.
+                for w in menus.get_mut("ip/service").unwrap().as_array_mut().unwrap().iter_mut().filter(|x| x["name"] == "winbox") {
+                    for k in ["address", "available-from"] {
+                        if w.get(k).is_some() {
+                            w[k] = "".into();
+                        }
+                    }
+                }
+                let mut rule = json!({".id": "*3E8", "chain": "input", "action": "accept", "protocol": "tcp", "dst-port": "8291", "comment": "WinBox from outside",
+                    "log": "false", "bytes": "88120", "packets": "934", "disabled": "false", "dynamic": "false", "invalid": "false"});
+                if n == 0 {
+                    rule["src-address-list"] = "admins".into();
+                }
+                menus.get_mut("ip/firewall/filter").unwrap().as_array_mut().unwrap().insert(3, rule);
             }
         }
         app.add_device(Device {

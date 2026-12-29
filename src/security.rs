@@ -5,6 +5,7 @@ use crate::basic;
 use crate::client::{Client, Error};
 use crate::secure;
 use crate::store::Device;
+use crate::winbox;
 use serde_json::{json, Value};
 
 /// The usual port of each service, and whether it sends passwords without encryption.
@@ -22,32 +23,34 @@ const NO_CONDITION: [&str; 15] = [".id", "chain", "action", "disabled", "dynamic
     "reject-with", "address-list", "address-list-timeout"];
 const ENDS: [&str; 4] = ["accept", "drop", "reject", "tarpit"];
 /// Conditions that let only a part of the same packets through.
-const PARTLY: [&str; 8] = ["limit", "dst-limit", "connection-limit", "nth", "random", "psd", "time", "connection-rate"];
+pub(crate) const PARTLY: [&str; 8] = ["limit", "dst-limit", "connection-limit", "nth", "random", "psd", "time", "connection-rate"];
 
-fn conditions(r: &Value) -> impl Iterator<Item = (&String, &str)> {
+pub(crate) fn conditions(r: &Value) -> impl Iterator<Item = (&String, &str)> {
     r.as_object().into_iter().flatten().filter_map(|(k, v)| Some((k, v.as_str()?))).filter(|(k, v)| !NO_CONDITION.contains(&k.as_str()) && !v.is_empty())
 }
 
 /// A packet that arrives from the internet.
-struct Packet {
-    protocol: &'static str,
-    port: u32,
-    state: &'static str,
+pub(crate) struct Packet {
+    pub protocol: &'static str,
+    pub port: u32,
+    pub state: &'static str,
 }
 
 #[derive(PartialEq, Clone, Copy, Debug)]
-enum Match {
+pub(crate) enum Match {
     No,
     /// Depends on something that is not known, such as the address of the sender.
     Maybe,
     Yes,
 }
 
-struct Firewall<'a> {
+pub(crate) struct Firewall<'a> {
     /// The enabled rules with their number on the page.
     rules: Vec<(usize, &'a Value)>,
     /// The interfaces of the list WAN.
-    wan: Vec<&'a str>,
+    pub wan: Vec<&'a str>,
+    /// Every interface list with its interfaces.
+    lists: Vec<(&'a str, &'a str)>,
 }
 
 /// What happens to a packet, and the number of the rule that decided it. The end of a chain accepts.
@@ -64,7 +67,7 @@ impl Fate {
 }
 
 /// Whether `want` such as `53,8000-8100` has this port.
-fn has_port(want: &str, port: u32) -> bool {
+pub(crate) fn has_port(want: &str, port: u32) -> bool {
     want.split(',').any(|p| {
         let (a, b) = p.split_once('-').unwrap_or((p, p));
         matches!((a.trim().parse::<u32>(), b.trim().parse::<u32>()), (Ok(a), Ok(b)) if (a..=b).contains(&port))
@@ -72,19 +75,25 @@ fn has_port(want: &str, port: u32) -> bool {
 }
 
 impl<'a> Firewall<'a> {
-    fn new(rules: &'a Value, members: &'a Value) -> Firewall<'a> {
+    pub fn new(rules: &'a Value, members: &'a Value) -> Firewall<'a> {
         let rules = list(rules).enumerate().map(|(i, r)| (i + 1, r));
         Firewall {
             rules: rules.filter(|(_, r)| ["disabled", "dynamic", "invalid"].iter().all(|k| r[*k] != "true")).collect(),
             wan: list(members).filter(|m| m["list"] == "WAN" && m["disabled"] != "true").map(|m| text(m, "interface")).collect(),
+            lists: list(members).filter(|m| m["disabled"] != "true").map(|m| (text(m, "list"), text(m, "interface"))).collect(),
         }
     }
 
-    fn chain(&self, name: &'a str) -> impl Iterator<Item = (usize, &'a Value)> + '_ {
+    /// The interfaces of an interface list.
+    pub fn members<'s>(&'s self, name: &'s str) -> impl Iterator<Item = &'a str> + 's {
+        self.lists.iter().filter(move |(l, _)| *l == name).map(|(_, i)| *i)
+    }
+
+    pub fn chain(&self, name: &'a str) -> impl Iterator<Item = (usize, &'a Value)> + '_ {
         self.rules.iter().filter(move |(_, r)| r["chain"] == name).copied()
     }
 
-    fn one(&self, key: &str, value: &str, p: &Packet) -> Match {
+    pub fn one(&self, key: &str, value: &str, p: &Packet) -> Match {
         let (not, v) = value.strip_prefix('!').map_or((false, value), |v| (true, v));
         let yes = |b: bool| if b != not { Match::Yes } else { Match::No };
         match key {
@@ -190,7 +199,8 @@ pub fn check(c: &Client, d: &Device, update: &Value) -> Res<Value> {
     let wall = Firewall::new(&filter, &members);
     users(&mut out, d, &part("user")?);
     connection(&mut out, d);
-    services(&mut out, d, &part("ip/service")?, filter.is_array().then_some(&wall));
+    let ports = part("ip/service")?;
+    services(&mut out, d, &ports, filter.is_array().then_some(&wall), &winbox::look(c, &ports, &filter, &part("ip/firewall/raw")?, &members)?);
     if filter.is_array() {
         dns(&mut out, &wall, &part("ip/dns")?);
         firewall(&mut out, &filter, &wall);
@@ -245,7 +255,32 @@ fn connection(out: &mut Report, d: &Device) {
     }
 }
 
-fn services(out: &mut Report, d: &Device, all: &Value, wall: Option<&Firewall>) {
+/// WinBox is what most people open to the internet, so the page also says for whom.
+fn winbox_open(out: &mut Report, open: &Value, usual: bool) {
+    const FIX: &str = "Best is to reach WinBox only through a tunnel such as WireGuard. Otherwise allow only your own addresses, in the firewall rule or under IP > Services. See the addresses under Basic settings, Winbox port.";
+    let port = text(open, "port");
+    let title = if usual { format!("winbox is on, on its default port {port}") } else { format!("winbox is on, on port {port}") };
+    let by = open["by"].as_u64().map_or("No input rule drops these connections.".to_string(), |n| format!("Input rule {n} lets them in."));
+    let (level, more, why) = match text(open, "state") {
+        "all" if open["except"] == true => ("bad", ", open to almost the whole internet", format!("Only some addresses are left out. {by} Everybody else can try to log in.")),
+        "all" => ("bad", ", open to the whole internet", format!("{by} Everybody can try to log in, from every IP address.")),
+        "some" => ("warn", ", open to certain addresses on the internet", "Only these addresses reach it. A hacked computer behind one of them can try to log in.".to_string()),
+        "unsure" => {
+            let rules = list(&open["unclear"]).filter_map(Value::as_str).collect::<Vec<_>>().join(", ");
+            ("warn", ", perhaps open to the internet", format!("These input rules have conditions that this page cannot judge: {rules}."))
+        }
+        _ => ("note", ", not open to the internet", match open["limit"].as_str() {
+            Some(l) => format!("Nobody on the internet reaches it. The service accepts only {l}."),
+            None => "Nobody on the internet reaches it. It accepts every address that the firewall lets through.".to_string(),
+        }),
+    };
+    out.add(level, "IP services", format!("{title}{more}"), why, if level == "note" { "" } else { FIX }, "basic");
+    if let Some(f) = out.0.last_mut() {
+        f["open"] = open["open"].clone();
+    }
+}
+
+fn services(out: &mut Report, d: &Device, all: &Value, wall: Option<&Firewall>, winbox: &Value) {
     const AREA: &str = "IP services";
     if !all.is_array() {
         return out.skip(AREA, "The IP services");
@@ -258,6 +293,10 @@ fn services(out: &mut Report, d: &Device, all: &Value, wall: Option<&Firewall>) 
             continue;
         }
         let port = text(s, "port");
+        if name == "winbox" && winbox.is_object() {
+            winbox_open(out, winbox, port == usual);
+            continue;
+        }
         let limit = secure::limit(s);
         let reached = limit.is_none() && port.parse().is_ok_and(|p| wall.is_some_and(|w| w.fate("input", "tcp", p, "new").open()));
         let mut why = Vec::new();

@@ -1216,9 +1216,9 @@ fn encryption_can_be_turned_on() {
             let menus = a.menus.lock().unwrap();
             let www = mt_web::secure::service(&menus["ip/service"], "www").unwrap();
             assert_eq!(www["disabled"], "true", "{name}");
-            // Plain API stays on: other programs may use it.
+            // Plain API is turned off too, once the encrypted one works.
             let api = mt_web::secure::service(&menus["ip/service"], "api").unwrap();
-            assert_eq!(api["disabled"], if from == Proto::Api { "false" } else { "true" }, "{name}");
+            assert_eq!(api["disabled"], "true", "{name}");
             assert_eq!(menus["certificate"].as_array().unwrap().len(), 2);
         }
         assert_eq!(web.api("POST", "devices/a/secure", Value::Null).0, 400, "already encrypted");
@@ -1428,7 +1428,8 @@ fn dns_from_the_internet_is_blocked_at_the_top_and_only_once() {
         // Again: nothing is doubled. A rule that was turned off is turned on.
         push();
         assert_eq!(input(), after, "{name}");
-        s.menus.lock().unwrap().get_mut("ip/firewall/filter").unwrap().as_array_mut().unwrap().iter_mut().find(|r| r[".id"] == after[0][".id"]).unwrap()["disabled"] = "true".into();
+        let udp = after.iter().find(|r| r["protocol"] == "udp" && r["dst-port"] == "53").unwrap();
+        s.menus.lock().unwrap().get_mut("ip/firewall/filter").unwrap().as_array_mut().unwrap().iter_mut().find(|r| r[".id"] == udp[".id"]).unwrap()["disabled"] = "true".into();
         assert_eq!(shown(), false, "{name}");
         push();
         assert_eq!((input().len(), shown()), (after.len(), json!(true)), "{name}");
@@ -1436,6 +1437,57 @@ fn dns_from_the_internet_is_blocked_at_the_top_and_only_once() {
         s.menus.lock().unwrap().insert("interface/list/member".into(), json!([]));
         assert!(push().1["results"][0]["error"].as_str().unwrap().contains("WAN"), "{name}");
         assert_eq!(input().len(), after.len(), "{name}");
+    }
+}
+
+#[test]
+fn dns_is_on_wherever_udp_53_is_dropped() {
+    for (name, s) in every_kind() {
+        let web = Web::start(&format!("dns-where-{name}"), &[("a", &s)]);
+        let rows = s.menus.lock().unwrap()["ip/firewall/filter"].clone();
+        let shown = |menu: &str, rule: Value| {
+            let mut all = json!({".id": "*FFE", "chain": "input", "action": "drop", "protocol": "udp", "dst-port": "53", "disabled": "false", "dynamic": "false"});
+            all.as_object_mut().unwrap().extend(rule.as_object().unwrap().clone());
+            let mut m = s.menus.lock().unwrap();
+            m.insert("ip/firewall/filter".into(), rows.clone());
+            m.insert("ip/firewall/raw".into(), json!([]));
+            m.get_mut(menu).unwrap().as_array_mut().unwrap().push(all);
+            drop(m);
+            web.api("GET", "basic/now?device=a", Value::Null).1["results"][0]["dns"].clone()
+        };
+        let filter = "ip/firewall/filter";
+        for rule in [json!({"in-interface-list": "WAN"}), json!({"in-interface": "ether1"}), json!({"in-interface": "pppoe-out1"}), json!({}), json!({"dst-port": "53,123"}), json!({"dst-port": "50-60", "action": "reject"})] {
+            assert_eq!(shown(filter, rule.clone()), true, "{name}: {rule}");
+        }
+        assert_eq!(shown("ip/firewall/raw", json!({"chain": "prerouting", "in-interface": "ether1"})), true, "{name}");
+        for rule in [json!({"action": "accept"}), json!({"disabled": "true"}), json!({"protocol": "tcp"}), json!({"chain": "forward"}), json!({"dst-port": "5353"}), json!({"dst-port": "!53"})] {
+            assert_eq!(shown(filter, rule.clone()), false, "{name}: {rule}");
+        }
+    }
+}
+
+#[test]
+fn addresses_have_names_that_are_kept() {
+    let s = Sim::start(false, false);
+    let web = Web::start("address-names", &[("a", &s)]);
+    let name = |address: &str, name: &str| web.api("POST", "basic/name", json!({"address": address, "name": name}));
+    assert_eq!(name("198.51.100.7/32", " Head office ").1["names"], json!({"198.51.100.7": "Head office"}));
+    assert_eq!(web.api("GET", "basic", Value::Null).1["names"]["198.51.100.7"], "Head office");
+    assert_eq!(Store::open(&web.dir).unwrap().data.names["198.51.100.7"], "Head office", "saved");
+    for (a, n) in [("", "x"), ("<b>", "x"), ("198.51.100.7", "a\nb")] {
+        assert_eq!(name(a, n).0, 400, "{a} {n}");
+    }
+    assert_eq!(name("198.51.100.7", "").1["names"], json!({}), "an empty name removes it");
+    assert!(s.commands.lock().unwrap().is_empty(), "nothing is changed on the router");
+}
+
+#[test]
+fn static_dns_entries_are_read() {
+    for (name, s) in every_kind() {
+        let web = Web::start(&format!("dns-static-{name}"), &[("a", &s)]);
+        let (status, v) = web.api("GET", "dns-static?device=a", Value::Null);
+        let rows = v["results"][0]["rows"].as_array().unwrap();
+        assert_eq!((status, rows.len(), &rows[0]["name"], &rows[2]["cname"]), (200, 3, &json!("router.lan"), &json!("nas.lan")), "{name}: {v}");
     }
 }
 
@@ -3151,5 +3203,43 @@ fn the_security_check_reads_every_kind_of_router_and_changes_nothing() {
         }
         assert!(has(&all, "warn", "Rules in the wrong order: 2 (hidden behind 1)") && has(&all, "good", "TCP SynCookies are on"), "{name}: {all:#?}");
         assert!(!serde_json::to_string(&all).unwrap().contains(sim::PASSWORD));
+    }
+}
+
+#[test]
+fn who_reaches_winbox_is_said_on_both_pages() {
+    for (name, s) in every_kind() {
+        let web = Web::start(&format!("winbox-{name}"), &[("a", &s)]);
+        let look = || {
+            let v = web.api("POST", "security", json!({"device": "a"})).1;
+            let found = v["findings"].as_array().unwrap().iter().find(|f| f["title"].as_str().unwrap().starts_with("winbox is on")).cloned().unwrap_or(Value::Null);
+            (found, web.api("GET", "basic/now?device=a", Value::Null).1["results"][0]["winbox"].clone())
+        };
+        let rows = |menu: &str, change: &dyn Fn(&mut Vec<Value>)| change(s.menus.lock().unwrap().get_mut(menu).unwrap().as_array_mut().unwrap());
+        let (found, card) = look();
+        assert_eq!((&found["level"], &card["state"]), (&json!("note"), &json!("none")), "{name}: {found} {card}");
+
+        // A rule for an address list, and no limit of the service.
+        rows("ip/service", &|all| for x in all.iter_mut().filter(|x| x["name"] == "winbox") {
+            for k in ["address", "available-from"] {
+                if x.get(k).is_some() {
+                    x[k] = "".into();
+                }
+            }
+        });
+        let rule = json!({".id": "*FFE", "chain": "input", "action": "accept", "protocol": "tcp", "dst-port": "8291", "src-address-list": "admins", "disabled": "false", "dynamic": "false"});
+        rows("ip/firewall/filter", &|all| all.insert(0, rule.clone()));
+        let (found, card) = look();
+        assert_eq!((&found["level"], &card["state"]), (&json!("warn"), &json!("some")), "{name}: {found} {card}");
+        for v in [&found, &card] {
+            assert_eq!((&v["open"][0]["list"], &v["open"][0]["items"][0]["address"], &v["open"][0]["total"]), (&json!("admins"), &json!("198.51.100.0/24"), &json!(1)), "{name}: {v}");
+        }
+        rows("ip/firewall/filter", &|all| { all[0].as_object_mut().unwrap().remove("src-address-list"); });
+        let (found, card) = look();
+        assert_eq!((&found["level"], &card["state"], &card["by"]), (&json!("bad"), &json!("all"), &json!(1)), "{name}: {found} {card}");
+        rows("ip/service", &|all| all.iter_mut().filter(|x| x["name"] == "winbox").for_each(|x| x["disabled"] = "true".into()));
+        let (found, card) = look();
+        assert!(found.is_null() && card["state"] == "off", "{name}: {found} {card}");
+        assert!(s.commands.lock().unwrap().is_empty(), "{name}: only reading");
     }
 }

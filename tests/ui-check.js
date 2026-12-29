@@ -439,14 +439,20 @@ check(location.hash === '#/dhcp' && document.querySelector('[role=tab][aria-sele
 check(all('.client-cards').length === 3 && all('.client-cards h2').some((x) => x.textContent === 'Office - Town - Example Bakery'), 'the cards of each client together');
 check(getComputedStyle(document.querySelector('#view .device dt')).fontSize === '13.5px', 'the text size that other pages follow');
 
-//# 10b-dns-arnes
+//# 10b-dns-static
 await click('Edit', () => all('.device').find((d) => d.textContent.includes('Office')));
 await until('form', top);
-const boxes = () => all('.items input', top()).map((x) => x.value).join();
+const fixed = await until('static', () => { const x = all('#dns-static input', top()); return x.length && x; });
+check(fixed.length === 3 && fixed.every((x) => x.readOnly) && fixed[0].value.startsWith('router.lan = 192.168.'), 'static addresses: ' + fixed.map((x) => x.value));
+check(document.querySelector('#dns-static').getBoundingClientRect().top > all('label', top()).find((x) => x.textContent.includes('Answer requests')).getBoundingClientRect().bottom, 'below Answer requests');
+top().querySelector('#dns-static').scrollIntoView({ block: 'center' });
+
+//# 10b-dns-arnes
+const boxes = () => all('.items:not(#dns-static) input', top()).map((x) => x.value).join();
 await click('Apply Arnes DNS Servers', top);
 check(boxes() === '193.2.1.66,193.2.1.72', 'both servers: ' + boxes());
 await click('Add another', top);
-all('.items input', top()).at(-1).value = '9.9.9.9';
+all('.items:not(#dns-static) input', top()).at(-1).value = '9.9.9.9';
 await click('Review change', top);
 await until('review', () => top().textContent.includes('193.2.1.66,193.2.1.72,9.9.9.9'));
 all('dialog').forEach((d) => d.close());
@@ -875,10 +881,12 @@ all('dialog').forEach((d) => d.close());
 await go('#/overview?device=demo3', 'not encrypted');
 await click('Enable API-SSL');
 await until('confirm', () => top()?.textContent.includes('On device Workshop of Example Mill, this will:'));
+check(top().textContent.includes('Turn off plain API (api)'), 'says that API is turned off');
 
 //# 24a-enabled
 await click('Enable API-SSL on Workshop', top);
 await until('done', () => top().textContent.includes('is now reached over API-SSL'));
+check(top().textContent.includes('Plain API (api) is off'), 'API is off');
 await click('Close', top);
 await until('encrypted', () => document.querySelector('.device.online') && !document.body.textContent.includes('not encrypted'));
 
@@ -887,7 +895,7 @@ all("dialog").forEach((d) => d.close());
 await go("#/basic", "SI address list");
 sameText();
 const tables = all('.block');
-check(tables.map((b) => b.querySelector('h2').textContent).join() === 'IP services,RoMON,TCP SynCookies,NTP client,Logging,Block DNS from the internet,Cloud,LEDs,Identity', 'tables: ' + tables.map((b) => b.querySelector('h2').textContent));
+check(tables.map((b) => b.querySelector('h2').textContent).join() === 'IP services,Winbox port (8291),RoMON,TCP SynCookies,NTP client,Logging,Block DNS from the internet,Cloud,LEDs,Identity', 'tables: ' + tables.map((b) => b.querySelector('h2').textContent));
 check(all('.part h2').map((x) => x.textContent).join() === 'Push to,SI address list' && !part('User'), 'one card is left, and no User');
 check(all('tbody tr', tables[0]).map((r) => r.cells[0].textContent).join() === 'api,api-ssl,www,www-ssl,telnet,ssh,ftp,reverse-proxy', 'eight services');
 // In each of the two columns, all names, states and buttons are exactly below each other.
@@ -924,6 +932,31 @@ flip('Enable telnet');
 await until('turned', () => usable('telnet') === 'Disable' && status('telnet') === 'On badge good');
 flip('Disable telnet');
 await until('turned back', () => usable('telnet') === 'Enable');
+
+//# 24a-basic-winbox
+const only = (...names) => all('#push-to .tick').forEach((l) => { const x = l.querySelector('input'); if (x.checked !== names.some((n) => l.textContent.startsWith(n))) x.click(); });
+const reach = (name) => all('.block').find((b) => b.querySelector('h2').textContent.startsWith('Winbox port')).querySelector('tbody').innerText.includes(name);
+check(reach('Not open') && reach('Nobody on the internet'), 'Office is closed');
+only('Branch');
+await until('the list', () => reach('Open to some'));
+check(reach('Address list admins') && reach('198.51.100.0/24') && !reach('203.0.113.200'), 'only the addresses of the list that is used');
+const ips = () => all('[aria-label="Winbox port (8291)"] .ips tr');
+check(ips().length > 0 && ips().every((r) => r.cells.length === 3), 'a table of addresses');
+await click('Name 198.51.100.0/24');
+await until('name', top);
+top().querySelector('input').value = 'Head office';
+await click('Save name', top);
+await until('named', () => !top() && ips().some((r) => r.cells[0].textContent === '198.51.100.0/24' && r.cells[1].textContent.includes('Head office')));
+only('Reception');
+await until('everybody', () => reach('Open to all') && reach('Input rule 4'));
+only('Office', 'Branch', 'Reception');
+await until('all three', () => reach('Not open') && reach('Open to some') && reach('Open to all'));
+check(all('[aria-label="Winbox port (8291)"] .badge').every((b) => b.getBoundingClientRect().right <= b.closest('td').getBoundingClientRect().right), 'the states fit their column');
+
+//# 24a-basic-winbox-one
+const only = (...names) => all('#push-to .tick').forEach((l) => { const x = l.querySelector('input'); if (x.checked !== names.some((n) => l.textContent.startsWith(n))) x.click(); });
+only('Office');
+await until('one line', () => document.querySelector('[aria-label="Winbox port (8291)"] tbody').innerText.includes('Not open') && !document.querySelector('[aria-label="Winbox port (8291)"] tbody').innerText.includes('Open to'));
 
 //# 24a-basic-dns
 await until('dns off', () => status('DNS from WAN') === 'Off badge bad');
@@ -1179,7 +1212,7 @@ check(document.getElementById('user-log-who').value === 'viewer', 'the user is c
 await go('#/about', 'What is new');
 const aboutText = document.getElementById('view').textContent;
 check(document.querySelector('#nav a[aria-current]').getBoundingClientRect().bottom <= innerHeight, 'the open entry is in view');
-for (const x of ['MikroTik Web Overseer', '0.18.0', 'Version 0.17.0', 'Log of the users', 'Urajmal', 'The demo cannot be updated', 'New section Users', 'MIT License', 'github.com/Urajmal/mt-web-overseer', '/usr/share/doc/mt-web/copyright']) check(aboutText.includes(x), x);
+for (const x of ['MikroTik Web Overseer', '0.20.0', 'Version 0.19.0', 'Log of the users', 'Urajmal', 'The demo cannot be updated', 'New section Users', 'MIT License', 'github.com/Urajmal/mt-web-overseer', '/usr/share/doc/mt-web/copyright']) check(aboutText.includes(x), x);
 
 //# 26f2-red-dot
 const dot = () => document.querySelector('#nav a[data-key=about] .news');

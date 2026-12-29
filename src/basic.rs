@@ -2,7 +2,9 @@
 use crate::api::{describe, fail, list, router, text, written, Fail, Res};
 use crate::client::{Client, Error};
 use crate::secure::{self, service};
+use crate::security::has_port;
 use crate::store::{Device, Proto};
+use crate::winbox;
 use serde_json::{json, Value};
 use std::net::ToSocketAddrs;
 use std::time::Duration;
@@ -125,6 +127,25 @@ fn blocks_dns(r: &Value, protocol: &str) -> bool {
     text(r, "protocol") == protocol
         && SAME.iter().all(|(k, v)| text(r, k) == *v)
         && r.as_object().is_some_and(|m| m.iter().all(|(k, v)| SAME.iter().any(|(s, _)| s == k) || OTHER.contains(&k.as_str()) || v == ""))
+}
+
+/// Whether an enabled rule for the router itself drops UDP port 53. Where it drops it does not count: the internet can be
+/// the list WAN, ether1 or a PPPoe connection. A rule that accepts port 53, or one for forwarded packets, protects nothing here.
+fn drops_dns(rules: &Value) -> bool {
+    list(rules).any(|r| {
+        r["disabled"] != "true"
+            && r["invalid"] != "true"
+            && !["forward", "output", "postrouting"].contains(&text(r, "chain"))
+            && ["drop", "reject", "tarpit"].contains(&text(r, "action"))
+            && text(r, "protocol") == "udp"
+            && has_port(text(r, "dst-port"), 53)
+    })
+}
+
+/// An address without the `/32` that means only itself.
+pub fn plain_address(s: &str) -> &str {
+    let s = s.trim();
+    s.strip_suffix("/32").unwrap_or(s)
 }
 
 /// Drops DNS questions from the interface list WAN, over UDP and TCP. The rules go above all other input rules: at the
@@ -275,11 +296,9 @@ pub fn in_use(p: Proto) -> &'static str {
     }
 }
 
-/// Whether each service of [`SERVICES`] is on. One that the router does not have is left out.
-pub fn services(c: &Client) -> Res<Value> {
-    let now = router(c.get("ip/service"))?;
-    let on = SERVICES.iter().filter_map(|n| Some((n.to_string(), (service(&now, n)?["disabled"] != "true").into())));
-    Ok(Value::Object(on.collect()))
+/// Whether each service of [`SERVICES`] is on. One that the router does not have is left out. `now` is ip/service.
+fn services(now: &Value) -> Value {
+    Value::Object(SERVICES.iter().filter_map(|n| Some((n.to_string(), (service(now, n)?["disabled"] != "true").into()))).collect())
 }
 
 /// What the router has now, for the tables of the page. A setting that it does not have, or that its user may not see, is null.
@@ -290,7 +309,7 @@ pub fn now(c: &Client) -> Res<Value> {
         Err(e) => router(Err(e)),
     };
     let on = |v: &Value, k: &str| v[k].as_str().map(|s| ["yes", "true"].contains(&s));
-    let services = services(c)?;
+    let ports = router(c.get("ip/service"))?;
     let identity = part("system/identity")?;
     let ntp = part("system/ntp/client")?;
     let servers = match ["servers", "server-dns-names"].into_iter().map(|k| text(&ntp, k)).find(|s| !s.is_empty()) {
@@ -302,9 +321,9 @@ pub fn now(c: &Client) -> Res<Value> {
     let (cloud, leds) = (part("ip/cloud")?, part("system/leds/settings")?);
     let (romon, ip) = (part("tool/romon")?, part("ip/settings")?);
     let filter = part("ip/firewall/filter")?;
-    let dropped = |p: &str| list(&filter).any(|r| r["disabled"] != "true" && blocks_dns(r, p));
+    let raw = part("ip/firewall/raw")?;
     Ok(json!({
-        "services": services,
+        "services": services(&ports),
         "identity": identity["name"],
         "ntp": on(&ntp, "enabled").map(|on| json!({"on": on, "servers": servers})),
         "lines": list(&actions).find(|a| a["name"] == "memory").map(|a| a["memory-lines"].clone()),
@@ -313,7 +332,8 @@ pub fn now(c: &Client) -> Res<Value> {
         "leds": leds["all-leds-off"].as_str().map(|v| v == "never"),
         "romon": on(&romon, "enabled"),
         "syncookies": on(&ip, "tcp-syncookies"),
-        "dns": filter.is_array().then(|| dropped("udp") && dropped("tcp")),
+        "winbox": winbox::look(c, &ports, &filter, &raw, &part("interface/list/member")?)?,
+        "dns": filter.is_array().then(|| drops_dns(&filter) || drops_dns(&raw)),
     }))
 }
 

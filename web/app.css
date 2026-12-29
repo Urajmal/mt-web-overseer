@@ -534,3 +534,19 @@ body.folded nav a .news { position: absolute; top: 3px; right: 4px; }
 #timer-log { overflow: hidden; }
 #timer-log > .bar { padding: 6px 12px 6px 8px; }
 #timer-log .scroll { max-height: 60vh; overflow: auto; border-top: 1px solid var(--line); }
+
+/* 0.19.0: who reaches WinBox */
+.open-to { margin: 3px 0; }
+.open-to .chips { max-height: 260px; overflow: auto; }
+.open-to .chips span { overflow-wrap: anywhere; }
+.reach { padding-block: 6px; }
+.reach summary, .open-to summary { cursor: pointer; }
+
+/* 0.20.0: the addresses that reach WinBox as a table with the same columns everywhere, and the static DNS entries */
+.ip-scroll { max-height: 260px; overflow: auto; scrollbar-gutter: stable; }
+.ips { width: 100%; table-layout: fixed; }
+.ips td { height: 28px; padding: 2px 8px 2px 0; overflow-wrap: anywhere; vertical-align: middle; }
+.ips td:first-child { width: 46%; }
+.ips .give { width: 34px; padding-right: 0; text-align: right; }
+.ips .give button { width: 26px; height: 26px; }
+#dns-static { max-height: 260px; overflow: auto; }

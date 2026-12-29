@@ -568,8 +568,11 @@ impl App {
             ("POST", ["replace-admin"]) => ok(self.replace_admin(&body)?),
             ("GET", ["basic"]) => {
                 let store = self.store();
-                ok(json!({"form": store.data.basic, "script": basic::SCRIPT}))
+                ok(json!({"form": store.data.basic, "script": basic::SCRIPT, "names": store.data.names}))
             }
+            ("POST", ["basic", "name"]) => ok(self.name_address(&body)?),
+            // Shown in the form of the DNS settings.
+            ("GET", ["dns-static"]) => ok(self.each(req, &who, |c| Ok(json!({"rows": router(c.get("ip/dns/static"))?})))?),
             // What each router has now, for the tables of Basic settings.
             ("GET", ["basic", "now"]) => ok(self.each(req, &who, basic::now)?),
             ("POST", ["basic"]) => ok(if body.get("switch").is_some() { self.switch_basic(&body)? } else { self.push_basic(&body, who.admin)? }),
@@ -881,13 +884,12 @@ impl App {
         })?;
         self.clients.lock().unwrap().remove(&new.id);
         self.status.forget(&new.id);
-        if proto == Proto::Https {
-            notes.push(match secure::disable_www(&fresh) {
-                Ok(true) => "Plain HTTP (www) is off".into(),
-                Ok(false) => "Plain HTTP (www) was off already".into(),
-                Err((_, e)) => format!("Plain HTTP (www) could not be turned off: {}", text(&e, "error")),
-            });
-        }
+        let (name, plain) = if proto == Proto::Https { ("Plain HTTP (www)", "www") } else { ("Plain API (api)", "api") };
+        notes.push(match secure::disable_plain(&fresh, plain) {
+            Ok(true) => format!("{name} is off"),
+            Ok(false) => format!("{name} was off already"),
+            Err((_, e)) => format!("{name} could not be turned off: {}", text(&e, "error")),
+        });
         Ok(json!({"notes": notes, "device": new.public()}))
     }
 
@@ -1329,6 +1331,27 @@ impl App {
         let result = basic::switch(&c, &device, what, on, name, &interval);
         self.log_basic(&device, what, &result);
         Ok(json!({"results": [basic_line(what, result)]}))
+    }
+
+    /// Gives an address a name, for the card Winbox port. An empty name removes it. Names are kept on this server only.
+    fn name_address(&self, b: &Value) -> Res<Value> {
+        let address = basic::plain_address(text(b, "address"));
+        if address.is_empty() || address.len() > 64 || !address.bytes().all(|c| c.is_ascii_digit() || b"./-".contains(&c)) {
+            return fail(400, "input", "This is not an IP address");
+        }
+        let name = short(b, "name", "name")?;
+        if !name.is_empty() && !self.store().data.names.contains_key(address) && self.store().data.names.len() >= 1000 {
+            return fail(400, "input", "There are 1000 names already. Remove one first");
+        }
+        self.update(|data| {
+            if name.is_empty() {
+                data.names.shift_remove(address);
+            } else {
+                data.names.insert(address.into(), name.as_str().into());
+            }
+        })?;
+        self.log.add(json!({"action": "address named", "row": address, "notes": [if name.is_empty() { "The name was removed" } else { name.as_str() }], "result": "ok"}));
+        Ok(json!({"names": self.store().data.names}))
     }
 
     fn log_basic(&self, device: &Device, what: &str, result: &Res<String>) {

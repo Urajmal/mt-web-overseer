@@ -26,4 +26,5 @@ pub mod update;
 pub mod upload;
 pub mod web;
 pub mod wifi;
+pub mod winbox;
 pub mod wire;

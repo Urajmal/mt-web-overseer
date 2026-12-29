@@ -2,7 +2,7 @@
 use crate::files::{private_dir, private_write, random};
 use base64::{prelude::BASE64_STANDARD, Engine};
 use ring::aead::{Aad, LessSafeKey, Nonce, UnboundKey, CHACHA20_POLY1305, NONCE_LEN};
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 use std::path::{Path, PathBuf};
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -80,6 +80,8 @@ pub struct Data {
     pub basic: Value,
     /// The router that the WireGuard tunnels end on: its ID, `none` for one that is not in this list, or empty.
     pub hub: String,
+    /// Names that the user gave to addresses on the internet: address to name.
+    pub names: Map<String, Value>,
 }
 
 impl Data {
@@ -91,7 +93,7 @@ impl Data {
 
 impl Default for Data {
     fn default() -> Data {
-        Data { clients: Vec::new(), devices: Vec::new(), basic: crate::basic::default_form(), hub: String::new() }
+        Data { clients: Vec::new(), devices: Vec::new(), basic: crate::basic::default_form(), hub: String::new(), names: Map::new() }
     }
 }
 
@@ -156,6 +158,7 @@ impl Store {
             });
         }
         data.hub = saved["hub"].as_str().unwrap_or("").into();
+        data.names = saved["names"].as_object().cloned().unwrap_or_default();
         if saved["basic"].is_object() {
             data.basic = saved["basic"].clone();
         }
@@ -206,7 +209,7 @@ impl Store {
                 v
             })
             .collect();
-        let all = json!({"version": 2, RENAMED: true, "clients": clients, "devices": devices, "hub": data.hub, "basic": data.basic});
+        let all = json!({"version": 2, RENAMED: true, "clients": clients, "devices": devices, "hub": data.hub, "basic": data.basic, "names": data.names});
         private_write(&self.file, serde_json::to_string_pretty(&all).unwrap().as_bytes())?;
         self.data = data;
         Ok(())

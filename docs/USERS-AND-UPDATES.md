@@ -86,7 +86,9 @@ Click **Check** at a router, or **Check all**. The page reads the settings and s
 
 Every entry says why it matters and what to do, often with a link to the right section. Checked are the user admin, IP services and their default ports, what the firewall lets in from the internet, DNS over UDP and TCP from there, firewall rules in the wrong order, IPv6, TCP SynCookies, the RouterOS version, neighbor discovery, MAC access, UPnP, proxies, RoMON and SNMP.
 
-It is a help and not a guarantee: conditions such as address lists and limits are not all followed. Before you change firewall rules, have a second way into the router, such as WinBox in Safe Mode.
+**WinBox** has its own rule: open to every IP address of the internet is **Danger**. Open only to certain addresses is **Weak**, and the addresses are listed below it, also those of an address list. The same is shown under **Basic settings**, card **Winbox port (8291)**, for all ticked routers. Both cover IPv4 only.
+
+It is a help and not a guarantee: conditions such as address lists (except for WinBox) and limits are not all followed. Before you change firewall rules, have a second way into the router, such as WinBox in Safe Mode.
 
 ## Export and import
 
@@ -168,4 +170,4 @@ From 0.5.1 on, the page asks `Urajmal/mt-web-overseer`. Version 0.5.0 asked `Ura
 
 - If `Urajmal/mt-web` exists: rename it with `gh repo rename mt-web-overseer -R Urajmal/mt-web`. GitHub then sends git and web visitors of the old name on to the new one. Never create a new repository called `mt-web` afterwards, or that stops.
 - If it does not exist: create `Urajmal/mt-web-overseer`, push the source, then publish with `bash packaging/release.sh --publish`.
-- A server that still runs 0.5.0 may not find the new name by itself. Install the current version by hand once, for example `sudo apt install ./mt-web_0.18.0-1_amd64.deb`. After that, **Check for updates** works.
+- A server that still runs 0.5.0 may not find the new name by itself. Install the current version by hand once, for example `sudo apt install ./mt-web_0.20.0-1_amd64.deb`. After that, **Check for updates** works.
