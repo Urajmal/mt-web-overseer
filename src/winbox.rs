@@ -6,6 +6,7 @@ use crate::secure;
 use crate::security::{conditions, Firewall, Match, Packet, PARTLY};
 use serde_json::{json, Value};
 use std::collections::{BTreeSet, HashMap};
+use std::time::Duration;
 
 /// Sorted ranges of IPv4 addresses that do not touch each other, first and last included.
 type Set = Vec<(u32, u32)>;
@@ -14,6 +15,10 @@ type Set = Vec<(u32, u32)>;
 const LOCAL: [&str; 9] = ["0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8", "169.254.0.0/16", "172.16.0.0/12", "192.168.0.0/16", "224.0.0.0/4", "240.0.0.0/4"];
 /// So many addresses of one list or rule go to the page. A list of a whole country can have thousands.
 const SHOWN: usize = 1000;
+/// What ends the way of a packet through a chain, or leads it to another one.
+const DECIDING: [&str; 7] = ["accept", "fasttrack-connection", "drop", "reject", "tarpit", "return", "jump"];
+/// How long the router may take for one address list. RouterOS itself ends a REST request after 60 seconds.
+const LIST_WAIT: Duration = Duration::from_secs(60);
 
 fn tidy(mut all: Set) -> Set {
     all.sort_unstable();
@@ -202,8 +207,7 @@ impl<'a> Walk<'a> {
                 break;
             }
             let action = text(r, "action");
-            let deciding = ["accept", "fasttrack-connection", "drop", "reject", "tarpit", "return", "jump"].contains(&action);
-            let kind = if deciding { self.kind(r) } else { Kind::No };
+            let kind = if DECIDING.contains(&action) { self.kind(r) } else { Kind::No };
             if matches!(kind, Kind::No) {
                 continue;
             }
@@ -341,18 +345,47 @@ pub fn look(c: &Client, services: &Value, filter: &Value, raw: &Value, members: 
     if !filter.is_array() || !services.is_array() {
         return Ok(Value::Null);
     }
-    let part = |path: &str| match c.get(path) {
+    let part = |path: &str| match c.call_wait("GET", path, None, true, LIST_WAIT) {
         Ok(v) => Ok(v),
         Err(Error::Router { status, .. }) if status != 401 => Ok(Value::Null),
         Err(e) => router(Err(e)),
     };
-    // Lists can be long, so they are read only when a rule needs one.
-    let needed = list(filter).chain(list(raw)).any(|r| r["disabled"] != "true" && !text(r, "src-address-list").is_empty());
-    let lists = if needed { part("ip/firewall/address-list")? } else { json!([]) };
-    if !lists.is_array() {
-        return Ok(Value::Null);
+    let (wall, first) = (Firewall::new(filter, members), Firewall::new(raw, members));
+    // Lists can have thousands of entries, which takes a small router longer than a normal answer.
+    // So only those are read that a rule about WinBox names, and only what is used of them.
+    let mut lists = Vec::new();
+    for name in needed(services, &wall, &first) {
+        let name: String = name.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-_.".contains(&b) { char::from(b).to_string() } else { format!("%{b:02X}") }).collect();
+        match part(&format!("ip/firewall/address-list?list={name}&.proplist=list,address,disabled,comment"))? {
+            Value::Array(rows) => lists.extend(rows),
+            _ => return Ok(Value::Null),
+        }
     }
-    Ok(exposure(services, &Firewall::new(filter, members), &Firewall::new(raw, members), &lists).unwrap_or(Value::Null))
+    Ok(exposure(services, &wall, &first, &lists.into()).unwrap_or(Value::Null))
+}
+
+/// The address lists in the rules that can decide about a connection to WinBox.
+fn needed<'a>(services: &Value, wall: &'a Firewall<'a>, raw: &'a Firewall<'a>) -> BTreeSet<&'a str> {
+    let service = secure::service(services, "winbox").filter(|s| s["disabled"] != "true");
+    let Some(port) = service.and_then(|s| text(s, "port").parse().ok()) else { return BTreeSet::new() };
+    let mut out = BTreeSet::new();
+    for (wall, start) in [(raw, "prerouting"), (wall, "input")] {
+        let walk = Walk::new(wall, &Value::Null, port);
+        let (mut chains, mut seen) = (vec![start], BTreeSet::new());
+        while let Some(chain) = chains.pop() {
+            if !seen.insert(chain) {
+                continue;
+            }
+            for (_, r) in wall.chain(chain).filter(|(_, r)| DECIDING.contains(&text(r, "action")) && !matches!(walk.kind(r), Kind::No)) {
+                if text(r, "action") == "jump" {
+                    chains.push(text(r, "jump-target"));
+                }
+                let name = text(r, "src-address-list");
+                out.extend(Some(name.strip_prefix('!').unwrap_or(name)).filter(|n| !n.is_empty()));
+            }
+        }
+    }
+    out
 }
 
 #[cfg(test)]

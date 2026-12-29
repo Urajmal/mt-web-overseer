@@ -138,7 +138,7 @@ fn admin_only(method: &str, parts: &[&str]) -> bool {
 fn may_read(method: &str, parts: &[&str]) -> bool {
     matches!(
         (method, parts),
-        ("GET", ["session" | "info" | "cards" | "updates" | "backups" | "log" | "traffic" | "basic" | "about"] | ["basic", "now"] | ["rows", _])
+        ("GET", ["session" | "info" | "cards" | "updates" | "backups" | "log" | "traffic" | "basic" | "about"] | ["basic", "now" | "winbox"] | ["rows", _])
             | ("POST", ["logout" | "check" | "security"] | ["updates", "check"])
     )
 }
@@ -575,6 +575,7 @@ impl App {
             ("GET", ["dns-static"]) => ok(self.each(req, &who, |c| Ok(json!({"rows": router(c.get("ip/dns/static"))?})))?),
             // What each router has now, for the tables of Basic settings.
             ("GET", ["basic", "now"]) => ok(self.each(req, &who, basic::now)?),
+            ("GET", ["basic", "winbox"]) => ok(self.each(req, &who, basic::reach)?),
             ("POST", ["basic"]) => ok(if body.get("switch").is_some() { self.switch_basic(&body)? } else { self.push_basic(&body, who.admin)? }),
             ("GET", ["passphrase"]) => ok(self.show_passphrase(req.param("device").unwrap_or(""), req.param("id").unwrap_or(""))?),
             ("POST", ["passphrase"]) => ok(self.set_passphrase(&body)?),

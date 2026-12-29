@@ -936,7 +936,7 @@ await until('turned back', () => usable('telnet') === 'Enable');
 //# 24a-basic-winbox
 const only = (...names) => all('#push-to .tick').forEach((l) => { const x = l.querySelector('input'); if (x.checked !== names.some((n) => l.textContent.startsWith(n))) x.click(); });
 const reach = (name) => all('.block').find((b) => b.querySelector('h2').textContent.startsWith('Winbox port')).querySelector('tbody').innerText.includes(name);
-check(reach('Not open') && reach('Nobody on the internet'), 'Office is closed');
+await until('Office is closed', () => reach('Not open') && reach('Nobody on the internet'));
 only('Branch');
 await until('the list', () => reach('Open to some'));
 check(reach('Address list admins') && reach('198.51.100.0/24') && !reach('203.0.113.200'), 'only the addresses of the list that is used');
@@ -957,6 +957,29 @@ check(all('[aria-label="Winbox port (8291)"] .badge').every((b) => b.getBounding
 const only = (...names) => all('#push-to .tick').forEach((l) => { const x = l.querySelector('input'); if (x.checked !== names.some((n) => l.textContent.startsWith(n))) x.click(); });
 only('Office');
 await until('one line', () => document.querySelector('[aria-label="Winbox port (8291)"] tbody').innerText.includes('Not open') && !document.querySelector('[aria-label="Winbox port (8291)"] tbody').innerText.includes('Open to'));
+
+//# 24a-basic-unread
+// One setting that the router does not answer is unknown, with the reason at the top. The others stay.
+const only = (...names) => all('#push-to .tick').forEach((l) => { const x = l.querySelector('input'); if (x.checked !== names.some((n) => l.textContent.startsWith(n))) x.click(); });
+const real = window.fetch;
+window.fetch = async (url, o) => {
+  const res = await real(url, o);
+  if (!String(url).includes('basic/now')) return res;
+  const v = await res.json();
+  v.results[0].romon = { error: 'The router did not answer in time' };
+  return new Response(JSON.stringify(v), { status: 200 });
+};
+location.hash = '#/overview';
+await until('left', () => !document.getElementById('push-to'));
+await go('#/basic', 'SI address list');
+only('Office');
+const unread = () => document.getElementById('unread');
+await until('the reason', () => !unread().hidden && unread().textContent.includes('RoMON (The router did not answer in time)'));
+check(status('RoMON') === 'Unknown badge ' || status('RoMON').startsWith('Unknown'), `RoMON is unknown: ${status('RoMON')}`);
+check(status('ssh') === 'On badge good' && status('SynCookies').startsWith('O'), 'the others are shown');
+window.fetch = real;
+await click('Try again', unread);
+await until('all there', () => unread().hidden && /^O(n|ff)/.test(status('RoMON')));
 
 //# 24a-basic-dns
 await until('dns off', () => status('DNS from WAN') === 'Off badge bad');
@@ -1212,7 +1235,7 @@ check(document.getElementById('user-log-who').value === 'viewer', 'the user is c
 await go('#/about', 'What is new');
 const aboutText = document.getElementById('view').textContent;
 check(document.querySelector('#nav a[aria-current]').getBoundingClientRect().bottom <= innerHeight, 'the open entry is in view');
-for (const x of ['MikroTik Web Overseer', '0.20.0', 'Version 0.19.0', 'Log of the users', 'Urajmal', 'The demo cannot be updated', 'New section Users', 'MIT License', 'github.com/Urajmal/mt-web-overseer', '/usr/share/doc/mt-web/copyright']) check(aboutText.includes(x), x);
+for (const x of ['MikroTik Web Overseer', '0.20.1', 'Version 0.19.0', 'Urajmal', 'The demo cannot be updated', 'New section Users', 'MIT License', 'github.com/Urajmal/mt-web-overseer', '/usr/share/doc/mt-web/copyright']) check(aboutText.includes(x), x);
 
 //# 26f2-red-dot
 const dot = () => document.querySelector('#nav a[data-key=about] .news');

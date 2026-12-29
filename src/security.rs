@@ -200,7 +200,12 @@ pub fn check(c: &Client, d: &Device, update: &Value) -> Res<Value> {
     users(&mut out, d, &part("user")?);
     connection(&mut out, d);
     let ports = part("ip/service")?;
-    services(&mut out, d, &ports, filter.is_array().then_some(&wall), &winbox::look(c, &ports, &filter, &part("ip/firewall/raw")?, &members)?);
+    // Long address lists can take too long. That must not cost the whole check.
+    let winbox = winbox::look(c, &ports, &filter, &part("ip/firewall/raw")?, &members).unwrap_or_else(|(_, e)| {
+        out.skip("IP services", &format!("Who reaches WinBox ({})", text(&e, "error")));
+        Value::Null
+    });
+    services(&mut out, d, &ports, filter.is_array().then_some(&wall), &winbox);
     if filter.is_array() {
         dns(&mut out, &wall, &part("ip/dns")?);
         firewall(&mut out, &filter, &wall);

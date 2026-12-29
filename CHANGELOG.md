@@ -3,6 +3,12 @@
 All published and unpublished versions of MikroTik Web Overseer (`mt-web`), newest first.
 Made from `packaging/debian/changelog` by `packaging/changelog-md.sh`. Do not edit by hand.
 
+## 0.20.1 (2026-12-29)
+
+- Basic settings: fixed that all states of a router stayed Unknown when it took too long to send its firewall address lists (since 0.19.0). The card Winbox port (8291) is now read by itself, after the other settings.
+- Winbox port (8291) and Security check: only the address lists that a rule about WinBox names are read, and the router has 60 seconds for each.
+- Basic settings: one setting that a router does not answer no longer hides the others. A line at the top says what could not be read and why, with the button Try again.
+
 ## 0.20.0 (2026-12-29)
 
 - Enable API-SSL: once the certificate is made and the page reaches the router over API-SSL, plain API (api) is turned off, as plain HTTP already was after Enable HTTPS. Other programs that use api lose their connection.

@@ -1,3 +1,16 @@
+mt-web (0.20.1-1) unstable; urgency=medium
+
+  * Basic settings: fixed that all states of a router stayed Unknown when it
+    took too long to send its firewall address lists (since 0.19.0). The card
+    Winbox port (8291) is now read by itself, after the other settings.
+  * Winbox port (8291) and Security check: only the address lists that a rule
+    about WinBox names are read, and the router has 60 seconds for each.
+  * Basic settings: one setting that a router does not answer no longer hides
+    the others. A line at the top says what could not be read and why, with
+    the button Try again.
+
+ -- mt-web local build <root@localhost>  Tue, 29 Dec 2026 13:00:00 +0100
+
 mt-web (0.20.0-1) unstable; urgency=medium
 
   * Enable API-SSL: once the certificate is made and the page reaches the

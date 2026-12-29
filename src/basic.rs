@@ -6,6 +6,7 @@ use crate::security::has_port;
 use crate::store::{Device, Proto};
 use crate::winbox;
 use serde_json::{json, Value};
+use std::cell::Cell;
 use std::net::ToSocketAddrs;
 use std::time::Duration;
 
@@ -302,39 +303,63 @@ fn services(now: &Value) -> Value {
 }
 
 /// What the router has now, for the tables of the page. A setting that it does not have, or that its user may not see, is null.
+/// One that was asked for but not answered in time, or not readably, is `{"error": …}`, so that it does not take the others with it.
 pub fn now(c: &Client) -> Res<Value> {
-    let part = |path: &str| match c.get(path) {
-        Ok(v) => Ok(v),
-        Err(Error::Router { status, .. }) if status != 401 => Ok(Value::Null),
-        Err(e) => router(Err(e)),
+    let failures = Cell::new(0);
+    let part = |path: &str| -> Res<Result<Value, String>> {
+        match c.get(path) {
+            Ok(v) => Ok(Ok(v)),
+            Err(Error::Router { status, .. }) if status != 401 => Ok(Ok(Value::Null)),
+            // The third time it is the router, not the setting: each of them can take the whole waiting time.
+            Err(Error::Net { message, sent: true }) if failures.get() < 2 => {
+                failures.set(failures.get() + 1);
+                Ok(Err(message))
+            }
+            Err(e) => router(Err(e)),
+        }
     };
+    let show = |v: &Result<Value, String>, f: &dyn Fn(&Value) -> Value| v.as_ref().map_or_else(|e| json!({"error": e}), f);
     let on = |v: &Value, k: &str| v[k].as_str().map(|s| ["yes", "true"].contains(&s));
     let ports = router(c.get("ip/service"))?;
     let identity = part("system/identity")?;
     let ntp = part("system/ntp/client")?;
-    let servers = match ["servers", "server-dns-names"].into_iter().map(|k| text(&ntp, k)).find(|s| !s.is_empty()) {
+    let servers = |ntp: &Value| match ["servers", "server-dns-names"].into_iter().map(|k| text(ntp, k)).find(|s| !s.is_empty()) {
         Some(s) => s.to_string(),
         // The ntp package of version 6.
-        None => ["primary-ntp", "secondary-ntp"].into_iter().map(|k| text(&ntp, k)).filter(|s| !["", "0.0.0.0"].contains(s)).collect::<Vec<_>>().join(","),
+        None => ["primary-ntp", "secondary-ntp"].into_iter().map(|k| text(ntp, k)).filter(|s| !["", "0.0.0.0"].contains(s)).collect::<Vec<_>>().join(","),
     };
     let actions = part("system/logging/action")?;
     let (cloud, leds) = (part("ip/cloud")?, part("system/leds/settings")?);
     let (romon, ip) = (part("tool/romon")?, part("ip/settings")?);
     let filter = part("ip/firewall/filter")?;
-    let raw = part("ip/firewall/raw")?;
+    // The raw rules count only when no filter rule drops it.
+    let dns = match &filter {
+        Ok(f) if f.is_array() && !drops_dns(f) => show(&part("ip/firewall/raw")?, &|raw| drops_dns(raw).into()),
+        f => show(f, &|f| if f.is_array() { true.into() } else { Value::Null }),
+    };
     Ok(json!({
         "services": services(&ports),
-        "identity": identity["name"],
-        "ntp": on(&ntp, "enabled").map(|on| json!({"on": on, "servers": servers})),
-        "lines": list(&actions).find(|a| a["name"] == "memory").map(|a| a["memory-lines"].clone()),
-        "cloud": cloud.is_object().then(|| json!({"on": on(&cloud, "ddns-enabled") == Some(true), "name": text(&cloud, "dns-name")})),
+        "identity": show(&identity, &|v| v["name"].clone()),
+        "ntp": show(&ntp, &|v| on(v, "enabled").map(|on| json!({"on": on, "servers": servers(v)})).into()),
+        "lines": show(&actions, &|v| list(v).find(|a| a["name"] == "memory").map(|a| a["memory-lines"].clone()).into()),
+        "cloud": show(&cloud, &|v| v.is_object().then(|| json!({"on": on(v, "ddns-enabled") == Some(true), "name": text(v, "dns-name")})).into()),
         // Any other value turns them off, at once or after a while.
-        "leds": leds["all-leds-off"].as_str().map(|v| v == "never"),
-        "romon": on(&romon, "enabled"),
-        "syncookies": on(&ip, "tcp-syncookies"),
-        "winbox": winbox::look(c, &ports, &filter, &raw, &part("interface/list/member")?)?,
-        "dns": filter.is_array().then(|| drops_dns(&filter) || drops_dns(&raw)),
+        "leds": show(&leds, &|v| v["all-leds-off"].as_str().map(|v| v == "never").into()),
+        "romon": show(&romon, &|v| on(v, "enabled").into()),
+        "syncookies": show(&ip, &|v| on(v, "tcp-syncookies").into()),
+        "dns": dns,
     }))
+}
+
+/// Who reaches WinBox, for its card. Asked by itself, because it can need long address lists.
+pub fn reach(c: &Client) -> Res<Value> {
+    let part = |path: &str| match c.get(path) {
+        Err(Error::Router { status, .. }) if status != 401 => Ok(Value::Null),
+        r => router(r),
+    };
+    let (ports, filter) = (router(c.get("ip/service"))?, part("ip/firewall/filter")?);
+    let (raw, members) = (part("ip/firewall/raw")?, part("interface/list/member")?);
+    Ok(json!({"winbox": winbox::look(c, &ports, &filter, &raw, &members)?}))
 }
 
 /// Turns one service on or off.

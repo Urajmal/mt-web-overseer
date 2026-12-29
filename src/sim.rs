@@ -112,6 +112,14 @@ fn trap<T>(detail: impl Into<String>) -> Result<T, (u16, String)> {
 trait Both: Read + Write {}
 impl<T: Read + Write> Both for T {}
 
+/// The rows of one address list, for a request with `list=`.
+fn only_list(mut v: Value, name: Option<&str>) -> Value {
+    if let (Some(name), Some(rows)) = (name, v.as_array_mut()) {
+        rows.retain(|r| r["list"] == name);
+    }
+    v
+}
+
 impl Sim {
     /// RouterOS 7 with REST on a free local port. `branch` picks the second set of data.
     pub fn start(branch: bool, https: bool) -> Arc<Sim> {
@@ -289,7 +297,7 @@ impl Sim {
             false => serde_json::from_slice(&req.body).or_else(|_| trap("invalid JSON")),
         };
         let result = match req.path.strip_prefix("/rest/") {
-            Some(path) => body.and_then(|b| self.route(&req.method, path, req.param(".proplist"), b)),
+            Some(path) => body.and_then(|b| self.route(&req.method, path, req.param(".proplist"), b)).map(|v| only_list(v, req.param("list"))),
             None => Err((404, "no such page".into())),
         };
         self.wait_if_late(&format!("{} {}", req.method, req.path));
@@ -340,7 +348,11 @@ impl Sim {
                 return wire::write_sentence(&mut c, &["!fatal", "not logged in"]);
             }
             let id = words.iter().find_map(|w| w.strip_prefix(b"?.id=".as_slice())).map(wire::text);
-            let result = self.api_route(&command, id, attrs);
+            let named = words.iter().find_map(|w| w.strip_prefix(b"?list=".as_slice())).map(wire::text);
+            let result = self.api_route(&command, id, attrs).map(|(rows, ret)| match only_list(rows.into(), named.as_deref()) {
+                Value::Array(rows) => (rows, ret),
+                _ => (vec![], ret),
+            });
             self.wait_if_late(&command);
             let mut done = vec![b"!done".to_vec()];
             match result {

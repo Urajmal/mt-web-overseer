@@ -1,6 +1,6 @@
 //! Talks to one router: over REST (RouterOS 7.1 and newer) or the binary API (6 and 7).
 //! Both take the same REST-style calls, so the rest of the program does not care which one is used.
-use crate::http::{bad, find, read_head};
+use crate::http::{bad, decode, find, read_head};
 use crate::store::{Device, Proto};
 use crate::wire;
 use base64::{prelude::BASE64_STANDARD, Engine};
@@ -289,7 +289,9 @@ impl Client {
             words.push((if method == "GET" { "?.id" } else { ".id" }.into(), last.into()));
         }
         for p in query.split('&').filter_map(|p| p.split_once('=')) {
-            words.push((p.0.into(), p.1.into()));
+            // `list=x` picks rows, as REST does it. A name with a dot is a word of its own, such as .proplist.
+            let pick = method == "GET" && !p.0.starts_with('.');
+            words.push((format!("{}{}", if pick { "?" } else { "" }, p.0), decode(p.1)));
         }
         for (k, v) in body.and_then(Value::as_object).into_iter().flatten() {
             words.push((k.clone(), v.as_str().map_or_else(|| v.to_string(), String::from)));

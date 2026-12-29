@@ -3213,7 +3213,7 @@ fn who_reaches_winbox_is_said_on_both_pages() {
         let look = || {
             let v = web.api("POST", "security", json!({"device": "a"})).1;
             let found = v["findings"].as_array().unwrap().iter().find(|f| f["title"].as_str().unwrap().starts_with("winbox is on")).cloned().unwrap_or(Value::Null);
-            (found, web.api("GET", "basic/now?device=a", Value::Null).1["results"][0]["winbox"].clone())
+            (found, web.api("GET", "basic/winbox?device=a", Value::Null).1["results"][0]["winbox"].clone())
         };
         let rows = |menu: &str, change: &dyn Fn(&mut Vec<Value>)| change(s.menus.lock().unwrap().get_mut(menu).unwrap().as_array_mut().unwrap());
         let (found, card) = look();
@@ -3241,5 +3241,32 @@ fn who_reaches_winbox_is_said_on_both_pages() {
         let (found, card) = look();
         assert!(found.is_null() && card["state"] == "off", "{name}: {found} {card}");
         assert!(s.commands.lock().unwrap().is_empty(), "{name}: only reading");
+    }
+}
+
+/// One slow menu, such as an address list with thousands of entries, must not take the other settings with it.
+#[test]
+fn a_slow_menu_leaves_the_rest_of_basic_settings_alone() {
+    for (name, s) in every_kind() {
+        let limits = Limits { answer: Duration::from_millis(700), ..Limits::default() };
+        let web = Web::with(&format!("slow-{name}"), &[("a", &s)], limits);
+        web.log_in();
+        let get = |what: &str| web.api("GET", &format!("basic/{what}?device=a"), Value::Null).1["results"][0].clone();
+        let rule = json!({".id": "*FFE", "chain": "input", "action": "accept", "protocol": "tcp", "dst-port": "8291", "src-address-list": "admins", "disabled": "false", "dynamic": "false"});
+        s.menus.lock().unwrap().get_mut("ip/firewall/filter").unwrap().as_array_mut().unwrap().insert(0, rule);
+        let late = |menu: &str| *s.late.lock().unwrap() = Some((menu.into(), Duration::from_millis(1500)));
+
+        late("ip/firewall/address-list");
+        let now = get("now");
+        assert!(now["error"].is_null() && now["services"]["ssh"].is_boolean() && now["romon"].is_boolean(), "{name}: {now}");
+        // The list may take longer than a normal answer, and only the one in the rule is read.
+        let card = get("winbox");
+        assert_eq!((&card["winbox"]["local"][0]["list"], &card["winbox"]["local"][0]["total"]), (&json!("admins"), &json!(1)), "{name}: {card}");
+
+        // A slow setting is the only one that is unknown, and says why.
+        late("tool/romon");
+        let now = get("now");
+        assert_eq!(now["romon"]["error"], "The router did not answer in time", "{name}: {now}");
+        assert!(now["services"]["ssh"].is_boolean() && now["syncookies"].is_boolean() && now["dns"].is_boolean() && now["identity"].is_string(), "{name}: {now}");
     }
 }

@@ -1880,17 +1880,27 @@ async function basicView(view, mine) {
 
   // What each router has now, by its ID: undefined was not asked, null is asked now. Asked when it is ticked, and again after a change.
   const now = new Map();
+  // Who reaches WinBox comes by itself and later: it can need long address lists.
+  const reach = new Map();
+  const NOW = { identity: 'Identity', ntp: 'NTP client', lines: 'Logging', cloud: 'Cloud', leds: 'LEDs', romon: 'RoMON', syncookies: 'TCP SynCookies', dns: 'Block DNS from the internet' };
   const painters = [];
   const paintNow = () => { const list = picked(); for (const p of painters) p(list); };
   const loadNow = (list) => Promise.all(list.map(async (d) => {
     now.set(d.id, null);
-    now.set(d.id, await ask('basic/now', d.id));
+    reach.set(d.id, null);
+    const v = await ask('basic/now', d.id);
+    // What the router did not answer is left out, so it is shown as unknown, and the reason is at the top.
+    v.failed = Object.keys(NOW).filter((k) => v[k]?.error).map((k) => { const why = v[k].error; delete v[k]; return [NOW[k], why]; });
+    now.set(d.id, v);
+    if (mine !== visit) return;
+    paintNow();
+    reach.set(d.id, v.error ? v : await ask('basic/winbox', d.id));
     if (mine === visit) paintNow();
   }));
   const blank = () => h('span', { class: 'muted' }, '–');
   /** The status of something that is on or off, over all ticked routers. `get` gives true, false, or null where a router does not have it. */
   const onOff = (list, get) => {
-    const all = list.map((d) => (now.get(d.id) && !now.get(d.id).error ? get(now.get(d.id)) ?? null : undefined));
+    const all = list.map((d) => (now.get(d.id) && !now.get(d.id).error ? get(now.get(d.id)) : undefined));
     const known = all.filter((x) => typeof x === 'boolean');
     const on = known.filter(Boolean).length;
     const unsure = all.includes(undefined);
@@ -1927,7 +1937,7 @@ async function basicView(view, mine) {
       const own = list.filter((d) => OWN_SERVICE[d.proto] === n);
       used.textContent = !own.length ? '' : `Used by this page${own.length < list.length ? ` on ${own.map((d) => d.name).join(', ')}` : ''}`;
     });
-    return switchLine(n, 'service', (v) => v.services?.[n], { more: () => ({ service: n }), cells: used, own: (list) => list.length > 0 && list.every((d) => OWN_SERVICE[d.proto] === n) });
+    return switchLine(n, 'service', (v) => v.services?.[n] ?? null, { more: () => ({ service: n }), cells: used, own: (list) => list.length > 0 && list.every((d) => OWN_SERVICE[d.proto] === n) });
   });
 
   const answers = (list, get) => list.map((d) => [d, now.get(d.id)]).filter(([, v]) => v && !v.error).map(([d, v]) => [d, get(v)]).filter(([, x]) => x !== null && x !== undefined);
@@ -1974,7 +1984,7 @@ async function basicView(view, mine) {
     }, 'push');
     const paint = () => {
       const v = now.get(d.id);
-      current.replaceChildren(v === null || v === undefined ? badge('…') : v.error ? badge('Unknown') : h('strong', null, v.identity ?? ''));
+      current.replaceChildren(v === null || v === undefined ? badge('…') : v.error || v.identity === undefined ? badge('Unknown') : h('strong', null, v.identity ?? ''));
       go.disabled = !state.full || typeof identity() !== 'string' || !next.value.trim() || next.value.trim() === identity();
     };
     next.addEventListener('input', paint);
@@ -2031,7 +2041,7 @@ async function basicView(view, mine) {
   };
   painters.push((list) => {
     const lines = list.map((d) => {
-      const v = now.get(d.id);
+      const v = reach.get(d.id);
       // A line is drawn again only for a new answer, so that an opened list stays open.
       if (winboxSeen.get(d.id)?.v !== v || !winboxSeen.has(d.id)) {
         const [status, cell] = v ? winboxCell(v) : [badge('…'), []];
@@ -2040,6 +2050,16 @@ async function basicView(view, mine) {
       return winboxSeen.get(d.id).tr;
     });
     winboxLines.replaceChildren(...(lines.length ? lines : [h('tr', null, h('td', { class: 'name' }, blank()), h('td', null, blank()), h('td', { colSpan: 3, class: 'muted' }, 'Tick a router at the top'))]));
+  });
+
+  // Why something is unknown, for each router.
+  const problems = h('div', { class: 'stack', id: 'unread', hidden: true });
+  painters.push((list) => {
+    const lines = list.map((d) => [d, now.get(d.id)]).filter(([, v]) => v?.error || v?.failed?.length);
+    problems.hidden = !lines.length;
+    problems.replaceChildren(...lines.map(([d, v]) => banner('warn', h('strong', null, `${fullName(d)}: `),
+      v.error ? [v.error, v.hint].filter(Boolean).join('. ') : `Could not be read: ${v.failed.map(([what, why]) => `${what} (${why})`).join(', ')}`,
+      ' ', button('Try again', 'restart', () => { const again = loadNow([d]); paintNow(); return again; }, 'small'))));
   });
 
   const reset = button('Original', null, () => { source.value = saved.script; source.dispatchEvent(new Event('input')); }, 'small');
@@ -2057,6 +2077,7 @@ async function basicView(view, mine) {
     onchange: (e) => { state.picked[e.target.checked ? 'add' : 'delete'](d.id); paint(); } }), routerName(d)));
   view.replaceChildren(
     h('section', { class: 'card part', id: 'which' }, h('div', { class: 'bar' }, h('h2', null, 'Push to'), h('span', { class: 'muted' }, 'Tick the routers to change'), h('div', { class: 'grow' }), count, tickAll('#push-to input')), h('div', { class: 'ticks', id: 'push-to' }, boxes)),
+    problems,
     h('div', { class: 'blocks' },
       h('div', { class: 'column' },
         block('IP services', 'IP > Services', ['Name', 'Status', ['']], services,
@@ -2080,7 +2101,7 @@ async function basicView(view, mine) {
   if (!state.full) view.prepend(banner('note', 'Your user has the group read, so nothing can be changed here. Tick a router to see its settings.'));
   paint();
   if (!state.full) {
-    for (const x of view.querySelectorAll('input, select, textarea, button')) if (!x.closest('#which')) x.disabled = true;
+    for (const x of view.querySelectorAll('input, select, textarea, button')) if (!x.closest('#which, #unread')) x.disabled = true;
   }
 }
 
